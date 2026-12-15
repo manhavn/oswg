@@ -1,0 +1,15 @@
+[Unit]
+Description=OS-WiFi Gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/oswg serve --host 127.0.0.1 --port 8080
+Restart=on-failure
+RestartSec=3
+Environment=RUST_LOG=info
+WorkingDirectory=/var/lib/oswg
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>OSWG - Gateway</title>
+  <style>
+    :root{color-scheme:dark;--bg:#0b1220;--panel:#121d30;--line:#263650;--muted:#9aabc3;--text:#eef4ff;--blue:#60a5fa;--green:#34d399}
+    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,-apple-system,Segoe UI,sans-serif}
+    header{padding:22px 28px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;background:#101a2b}
+    .brand{font-size:20px;font-weight:750;letter-spacing:.04em}.brand span{color:var(--blue)}.status{color:var(--green);font-size:13px}
+    main{max-width:1120px;margin:28px auto;padding:0 20px}.eyebrow{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.12em}
+    h1{font-size:28px;margin:7px 0 22px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
+    .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}.label{color:var(--muted);font-size:13px}.value{font-size:21px;font-weight:650;margin-top:8px}.sub{font-size:12px;color:var(--muted);margin-top:5px}
+    .section{margin-top:24px}.section h2{font-size:16px}.row{display:flex;justify-content:space-between;gap:16px;padding:13px 0;border-top:1px solid var(--line)}
+    code{color:#bfdbfe;background:#0b1424;padding:3px 6px;border-radius:5px}.pill{font-size:11px;border:1px solid var(--line);border-radius:99px;padding:4px 8px;color:var(--muted)}
+    footer{color:var(--muted);font-size:12px;margin:30px 0}button{background:#1d4ed8;border:0;color:white;border-radius:8px;padding:9px 13px;cursor:pointer}
+  </style>
+</head>
+<body>
+<header><div class="brand"><span>OS</span>WG <small style="color:#9aabc3;font-weight:400">Gateway</small></div><div class="status">● API connected</div></header>
+<main>
+  <div class="eyebrow">Network appliance / overview</div><h1>Gateway dashboard</h1>
+  <section class="grid">
+    <article class="card"><div class="label">Device</div><div class="value" id="hostname">Loading...</div><div class="sub" id="arch">System information</div></article>
+    <article class="card"><div class="label">Uplink</div><div class="value" id="uplink">Ethernet</div><div class="sub">Configured interface</div></article>
+    <article class="card"><div class="label">Network mode</div><div class="value" id="mode">Bridge</div><div class="sub" id="bridge">Bridge interface</div></article>
+    <article class="card"><div class="label">Wi-Fi AP</div><div class="value" id="wifi">Disabled</div><div class="sub">Waiting for compatible radio</div></article>
+  </section>
+  <section class="section card"><div style="display:flex;justify-content:space-between;align-items:center"><h2>System diagnostics</h2><button onclick="loadData()">Refresh</button></div><div id="checks"><div class="row">Loading diagnostics...</div></div></section>
+  <section class="section card"><h2>Next configuration stages</h2>
+    <div class="row"><span>Wi-Fi chipset detection</span><span class="pill">Pending hardware</span></div>
+    <div class="row"><span>AP capability validation</span><span class="pill">Pending hardware</span></div>
+    <div class="row"><span>Bridge migration with rollback</span><span class="pill">Not enabled in M0</span></div>
+  </section>
+  <footer>OS-WiFi Gateway · M0 development scaffold · Read-only dashboard</footer>
+</main>
+<script>
+async function loadData(){
+  try{
+    const [s,d]=await Promise.all([fetch('/api/v1/system').then(r=>r.json()),fetch('/api/v1/diagnostics').then(r=>r.json())]);
+    document.getElementById('hostname').textContent=s.hostname;
+    document.getElementById('arch').textContent='Architecture: '+s.architecture;
+    document.getElementById('uplink').textContent=s.uplink;
+    document.getElementById('mode').textContent=s.network_mode;
+    document.getElementById('bridge').textContent='Bridge: '+s.bridge;
+    document.getElementById('wifi').textContent=s.wifi_enabled?'Enabled':'Disabled';
+    document.getElementById('checks').innerHTML=d.map(x=>`<div class="row"><span>${x.name}<div class="sub">${(x.detail||'').replaceAll('<','&lt;')}</div></span><span class="pill">${x.status}</span></div>`).join('');
+  }catch(e){document.getElementById('checks').textContent='API unavailable: '+e}
+}
+loadData();
+</script>
+</body></html>

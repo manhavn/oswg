@@ -1,0 +1,31 @@
+[system]
+hostname = "oswg-gateway"
+log_level = "info"
+
+[web]
+enabled = true
+host = "127.0.0.1"
+port = 8080
+
+[network]
+manager = "systemd-networkd"
+mode = "bridge"
+uplink = "eth0"
+bridge = "br0"
+
+[wifi]
+enabled = false
+interface = "wlan0"
+ssid = "OSWG-Gateway"
+country = "VN"
+
+[update]
+enabled = false
+channel = "stable"
+provider = "github"
+repository = "OWNER/os-wifi-gateway"
+
+[storage]
+database = "/var/lib/oswg/oswg.db"
+config_dir = "/etc/oswg"
+data_dir = "/var/lib/oswg"

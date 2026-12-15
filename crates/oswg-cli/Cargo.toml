@@ -1,0 +1,19 @@
+[package]
+name = "oswg-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "oswg"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+oswg-core = { path = "../oswg-core" }
+oswg-api = { path = "../oswg-api" }
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
