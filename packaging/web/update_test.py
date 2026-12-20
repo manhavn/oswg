@@ -43,6 +43,8 @@ class VersionPolicy(unittest.TestCase):
         self.assertEqual([v['removable'] for v in data['versions']], [False, True, True])
         self.assertTrue(data['versions'][0]['current'] and data['versions'][0]['pinned'])
         self.assertEqual(data['versions'][1]['size_bytes'], 5)
+        self.assertTrue(data['versions'][0]['aliased'])
+        self.assertFalse(data['versions'][1]['aliased'])
 
     def test_non_version_directories_and_dangling_aliases_are_safe(self):
         (self.installs / 'latest').unlink()

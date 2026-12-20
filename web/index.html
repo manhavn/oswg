@@ -109,6 +109,7 @@
     .version-row button { min-height: 34px; padding: 5px 10px; font-size: 13px; color: #a32b27; border-color: #f0c8c4 }
     .version-row button:hover:enabled { background: #fff1f0; border-color: #e6aaa4 }
     .version-empty { color: var(--muted); font-size: 14px; padding: 6px 0 }
+    #remove-error { margin: -4px 0 16px }
     .section-title { padding: 20px var(--pad) }
     .count, .badge { color: var(--blue); background: var(--pale) }
     .badge { padding: 2px 8px; border-radius: 6px }
@@ -358,6 +359,7 @@
 <dialog id="remove-dialog" aria-labelledby="remove-title" aria-describedby="remove-description">
   <h2 id="remove-title">Gỡ phiên bản cũ?</h2>
   <p id="remove-description"></p>
+  <div id="remove-error" class="notice" role="alert"></div>
   <div class="row"><button id="cancel-remove">Hủy</button><button id="confirm-remove" class="primary">Gỡ phiên bản</button></div>
 </dialog>
 
@@ -409,6 +411,7 @@
 <script>
   'use strict';
   const $ = id => document.getElementById(id);
+  window.addEventListener('beforeunload', () => clearTimeout(updateTimer));
   const ssid = $('ssid'), password = $('password'), channel = $('channel'), key = $('key');
   const encoder = new TextEncoder();
   const storageKey = 'oswg.admin';
@@ -594,6 +597,7 @@
     versions = [];
     $('versions').replaceChildren();
     $('versions-result').textContent = '';
+    $('remove-error').textContent = '';
     $('remove-dialog').close();
     $('login-error').classList.remove('success');
     $('dashboard').hidden = true;
@@ -763,6 +767,7 @@
       const badges = [];
       if (item.current) badges.push(['Đang chạy', 'badge']);
       if (item.pinned) badges.push(['Đang cấu hình', 'badge']);
+      if (item.aliased) badges.push(['Đang tham chiếu', 'badge']);
       for (const [text, cls] of badges) {
         const badge = document.createElement('span');
         badge.className = cls;
@@ -780,7 +785,8 @@
         remove.setAttribute('aria-label', `Gỡ phiên bản v${item.version}`);
         remove.onclick = () => {
           removeDialog.dataset.version = item.version;
-          $('remove-description').textContent = `Gỡ OSWG v${item.version} khỏi Orange Pi? Phiên bản đang chạy và phiên bản mise đang cấu hình sẽ không bị ảnh hưởng.`;
+          $('remove-description').textContent = `Gỡ OSWG v${item.version} khỏi Orange Pi? Phiên bản đang chạy, đang cấu hình hoặc đang được tham chiếu sẽ không bị ảnh hưởng.`;
+          $('remove-error').textContent = '';
           removeDialog.showModal();
         };
         row.append(remove);
@@ -820,10 +826,12 @@
   $('refresh-versions').onclick = () => loadVersions();
   $('cancel-remove').onclick = () => removeDialog.close();
   removeDialog.oncancel = event => { if ($('confirm-remove').disabled) event.preventDefault(); };
+  removeDialog.onclose = () => { $('remove-error').textContent = ''; };
   $('confirm-remove').onclick = async () => {
     const target = removeDialog.dataset.version;
     if (!target) return;
     $('confirm-remove').disabled = true;
+    $('remove-error').textContent = '';
     $('versions-result').classList.remove('success');
     $('versions-result').textContent = '';
     try {
@@ -835,7 +843,7 @@
       const data = await response.json().catch(() => null);
       if (response.status === 401) return signOut(data?.error);
       if (!response.ok || !data) {
-        $('versions-result').textContent = data?.error || 'Không thể gỡ phiên bản.';
+        $('remove-error').textContent = data?.error || 'Không thể gỡ phiên bản.';
         return;
       }
       removeDialog.close();
@@ -843,7 +851,7 @@
       $('versions-result').textContent = data.message || `Đã gỡ phiên bản v${target}.`;
       $('versions-result').classList.add('success');
     } catch {
-      $('versions-result').textContent = 'Không xác nhận được kết quả. Hãy làm mới danh sách.';
+      $('remove-error').textContent = 'Không xác nhận được kết quả. Hãy đóng hộp thoại và làm mới danh sách.';
     } finally {
       $('confirm-remove').disabled = false;
     }

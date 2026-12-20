@@ -122,6 +122,7 @@ def installed_versions(current_version):
                 version=entry.name,
                 current=entry.name == current_version,
                 pinned=entry.name == pin,
+                aliased=entry.name in aliases,
                 removable=entry.name != current_version and entry.name != pin and entry.name not in aliases,
                 size_bytes=directory_size(entry),
             )
@@ -138,7 +139,11 @@ def remove_version(request, current_version):
         raise RequestError('Phiên bản không hợp lệ.')
     if target == current_version:
         raise RequestError('Không thể gỡ phiên bản đang chạy.')
-    if target == pinned_version():
+    try:
+        pin = pinned_version()
+    except RuntimeError as exc:
+        raise RequestError('Không kiểm tra được phiên bản mise đang cấu hình.') from exc
+    if target == pin:
         raise RequestError('Không thể gỡ phiên bản đang được cấu hình sử dụng.')
     if target in alias_targets():
         raise RequestError('Không thể gỡ phiên bản đang được mise tham chiếu.')
