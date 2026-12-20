@@ -1,0 +1,210 @@
+diff --git a/Makefile b/Makefile
+index 34144ea..9ea95b2 100644
+--- a/Makefile
++++ b/Makefile
+@@ -111,7 +111,7 @@ CONFIG_REDUCE_TX_CPU_LOADING = n
+ CONFIG_BR_EXT = y
+ CONFIG_TDLS = n
+ CONFIG_WIFI_MONITOR = n
+-CONFIG_MCC_MODE = n
++CONFIG_MCC_MODE = y
+ CONFIG_APPEND_VENDOR_IE_ENABLE = n
+ CONFIG_RTW_NAPI = y
+ CONFIG_RTW_GRO = y
+diff --git a/include/drv_conf.h b/include/drv_conf.h
+index f1ae864..de77ad3 100755
+--- a/include/drv_conf.h
++++ b/include/drv_conf.h
+@@ -202,7 +202,7 @@
+ #endif
+ 
+ #ifdef CONFIG_AP_MODE
+-	#define CONFIG_LIMITED_AP_NUM 1
++	#define CONFIG_LIMITED_AP_NUM 2
+ 	#define BMC_ON_HIQ
+ 
+ 	#ifndef CONFIG_RTW_AP_DATA_BMC_TO_UC
+diff --git a/os_dep/linux/wifi_regd.c b/os_dep/linux/wifi_regd.c
+index 7fb94c8..4f56754 100644
+--- a/os_dep/linux/wifi_regd.c
++++ b/os_dep/linux/wifi_regd.c
+@@ -1312,7 +1312,7 @@ int rtw_regd_init(struct wiphy *wiphy)
+ #endif
+ 
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 19, 0)) && \
+-	(LINUX_VERSION_CODE < KERNEL_VERSION(6, 5, 0))
++	(LINUX_VERSION_CODE < KERNEL_VERSION(6, 1, 39))
+ 	wiphy->regulatory_flags |= REGULATORY_IGNORE_STALE_KICKOFF;
+ #endif
+ 
+diff --git a/phl/hal_g6/hal_mcc.c b/phl/hal_g6/hal_mcc.c
+index 0ad3225..55579f7 100644
+--- a/phl/hal_g6/hal_mcc.c
++++ b/phl/hal_g6/hal_mcc.c
+@@ -266,6 +266,7 @@ enum rtw_hal_status rtw_hal_notify_mcc_macid(void *hal,
+ 	enum rtw_hal_status sts = RTW_HAL_STATUS_FAILURE;
+ 
+ 	if (wmode == RTW_PHL_TDMRA_AP_CLIENT_WMODE ||
++	    wmode == RTW_PHL_TDMRA_2APS_WMODE ||
+ 	    wmode == RTW_PHL_TDMRA_2CLIENTS_WMODE) {
+ 		if (sts != rtw_hal_bb_upd_mcc_macid(hal, mrole)) {
+ 			PHL_TRACE(COMP_PHL_MCC, _PHL_ERR_, "%s: Notify BB MCC MACID bitmap failed\n",
+@@ -372,6 +373,7 @@ enum rtw_hal_status rtw_hal_mcc_reset(void *hal, u8 group,
+ 		goto exit;
+ 	}
+ 	if (wmode == RTW_PHL_TDMRA_AP_CLIENT_WMODE ||
++	    wmode == RTW_PHL_TDMRA_2APS_WMODE ||
+ 		wmode == RTW_PHL_TDMRA_2CLIENTS_WMODE) {
+ 		rtw_hal_bb_mcc_stop(hal);
+ 	}
+@@ -402,6 +404,7 @@ enum rtw_hal_status rtw_hal_mcc_disable(void *hal, u8 group, u16 macid,
+ 		goto exit;
+ 	}
+ 	if (wmode == RTW_PHL_TDMRA_AP_CLIENT_WMODE ||
++	    wmode == RTW_PHL_TDMRA_2APS_WMODE ||
+ 		wmode == RTW_PHL_TDMRA_2CLIENTS_WMODE) {
+ 		rtw_hal_bb_mcc_stop(hal);
+ 	}
+@@ -459,6 +462,7 @@ enum rtw_hal_status rtw_hal_mcc_enable(void *hal, struct rtw_phl_mcc_en_info *in
+ 	}
+ 
+ 	if (wmode == RTW_PHL_TDMRA_AP_CLIENT_WMODE ||
++	    wmode == RTW_PHL_TDMRA_2APS_WMODE ||
+ 		wmode == RTW_PHL_TDMRA_2CLIENTS_WMODE) {
+ 		status = rtw_hal_bb_mcc_start(hal, &info->mcc_role[0],
+ 		                              &info->mcc_role[1]);
+diff --git a/phl/phl_def.h b/phl/phl_def.h
+index 17ecd1e..b8a2e7c 100755
+--- a/phl/phl_def.h
++++ b/phl/phl_def.h
+@@ -3185,6 +3185,7 @@ enum rtw_phl_tdmra_wmode {
+ 	RTW_PHL_TDMRA_AP_CLIENT_WMODE,
+ 	RTW_PHL_TDMRA_2CLIENTS_WMODE,
+ 	RTW_PHL_TDMRA_AP_WMODE,
++	RTW_PHL_TDMRA_2APS_WMODE,
+ 	RTW_PHL_TDMRA_UNKNOWN_WMODE
+ };
+ 
+diff --git a/phl/phl_mcc.c b/phl/phl_mcc.c
+index 2a59ed9..dd746f7 100755
+--- a/phl/phl_mcc.c
++++ b/phl/phl_mcc.c
+@@ -287,6 +287,9 @@ enum rtw_phl_status _mcc_transfer_mode(struct phl_info_t *phl,
+ 		minfo->mcc_mode = RTW_PHL_TDMRA_AP_CLIENT_WMODE;
+ 	} else if (ap_num == 0 && client_num == 2) {
+ 		minfo->mcc_mode = RTW_PHL_TDMRA_2CLIENTS_WMODE;
++	} else if (ap_num == 2 && client_num == 0) {
++		pr_info("OSWG-MCC: selected AP+AP\n");
++		minfo->mcc_mode = RTW_PHL_TDMRA_2APS_WMODE;
+ 	} else if (ap_num == 1 && client_num == 0) {
+ 		minfo->mcc_mode = RTW_PHL_TDMRA_AP_WMODE;
+ 	} else {
+@@ -2798,6 +2801,36 @@ enum rtw_phl_status _mcc_fill_info_for_ap_client_mode(
+ 	struct rtw_phl_mcc_role *role_ano = (role_ref == &en_info->mcc_role[0])
+ 				? &en_info->mcc_role[1] : &en_info->mcc_role[0];
+ 
++	if (minfo->mcc_mode == RTW_PHL_TDMRA_2APS_WMODE) {
++		/* Keep port zero as the stable clock source, even when port one
++		 * triggered the change. Only the second AP adjusts its TSF. */
++		client_role = &en_info->mcc_role[0];
++		ap_role = &en_info->mcc_role[1];
++		if (!client_role->wrole || !ap_role->wrole ||
++		    !client_role->rlink || !ap_role->rlink ||
++		    !client_role->chandef || !ap_role->chandef)
++			goto exit;
++		if (client_role->wrole->id > ap_role->wrole->id) {
++			client_role = &en_info->mcc_role[1];
++			ap_role = &en_info->mcc_role[0];
++		}
++		pr_info("OSWG-MCC: bcn=%u/%u macid=%u/%u bt=%u\n",
++			client_role->bcn_intvl, ap_role->bcn_intvl,
++			client_role->macid, ap_role->macid, minfo->bt_info.bt_dur);
++		if (client_role->bcn_intvl != 100 || ap_role->bcn_intvl != 100 ||
++		    client_role->macid == ap_role->macid ||
++		    client_role->chandef->band == ap_role->chandef->band ||
++		    minfo->bt_info.bt_dur > 50)
++			goto exit;
++		en_info->ref_role_idx = client_role == &en_info->mcc_role[0] ? 0 : 1;
++		en_info->m_pattern.role_ref = client_role;
++		en_info->m_pattern.role_ano = ap_role;
++		en_info->mcc_intvl = 100;
++		client_role->policy.dur_info.dur = ap_role->policy.dur_info.dur = 50;
++		minfo->bt_info.add_bt_role = false;
++		_mcc_set_ap_client_default_pattern(minfo, &en_info->m_pattern.bcns_offset);
++		goto sync_clocks;
++	}
+ 	ap_role = _mcc_get_mrole_by_category(en_info, MCC_ROLE_AP_CAT);
+ 	client_role = _mcc_get_mrole_by_category(en_info, MCC_ROLE_CLIENT_CAT);
+ 	if (ap_role == NULL || client_role == NULL) {
+@@ -2820,6 +2853,7 @@ enum rtw_phl_status _mcc_fill_info_for_ap_client_mode(
+ 					&en_info->m_pattern.bcns_offset);
+ 	}
+ 
++sync_clocks:
+ 	if (RTW_PHL_STATUS_SUCCESS != rtw_phl_tbtt_sync(phl,
+ 	                                                client_role->wrole,
+ 	                                                client_role->rlink,
+@@ -3030,7 +3064,8 @@ enum rtw_phl_status _mcc_duration_change(struct phl_info_t *phl,
+ {
+ 	enum rtw_phl_status status = RTW_PHL_STATUS_FAILURE;
+ 
+-	if (RTW_PHL_TDMRA_AP_CLIENT_WMODE == minfo->mcc_mode) {
++	if (RTW_PHL_TDMRA_AP_CLIENT_WMODE == minfo->mcc_mode ||
++	    RTW_PHL_TDMRA_2APS_WMODE == minfo->mcc_mode) {
+ 		if (RTW_PHL_STATUS_SUCCESS != _mcc_update_ap_client_pattern(
+ 					phl, minfo, new_minfo)) {
+ 			PHL_TRACE(COMP_PHL_MCC, _PHL_ERR_, "_mcc_duration_change(): update ap_client fail\n");
+@@ -3702,7 +3737,8 @@ rtw_phl_mcc_enable(struct phl_info_t *phl,
+ 		PHL_TRACE(COMP_PHL_MCC, _PHL_ERR_, "rtw_phl_mcc_enable(): fill ref_role idx failed\n");
+ 		goto _cfg_info_fail;
+ 	}
+-	if (minfo->mcc_mode == RTW_PHL_TDMRA_AP_CLIENT_WMODE) {
++	if (minfo->mcc_mode == RTW_PHL_TDMRA_AP_CLIENT_WMODE ||
++	    minfo->mcc_mode == RTW_PHL_TDMRA_2APS_WMODE) {
+ 		if (RTW_PHL_STATUS_SUCCESS !=
+ 			_mcc_fill_info_for_ap_client_mode(phl, minfo)) {
+ 			PHL_TRACE(COMP_PHL_MCC, _PHL_ERR_, "rtw_phl_mcc_enable(): fill info failed for ap_client mode\n");
+@@ -3732,6 +3768,7 @@ rtw_phl_mcc_enable(struct phl_info_t *phl,
+ 		goto exit;
+ 	}
+ 	_mcc_set_state(minfo, MCC_RUNING);
++	pr_info("OSWG-MCC: firmware accepted mode %d\n", minfo->mcc_mode);
+ 	PHL_TRACE(COMP_PHL_MCC, _PHL_ALWAYS_, "rtw_phl_mcc_enable(): Enable FW mcc ok\n");
+ 	if (minfo->mcc_mode == RTW_PHL_TDMRA_AP_CLIENT_WMODE)
+ 		_mcc_up_noa(phl, minfo);
+diff --git a/phl/phl_mr.c b/phl/phl_mr.c
+index 3781a0f..f8852cc 100755
+--- a/phl/phl_mr.c
++++ b/phl/phl_mr.c
+@@ -4065,8 +4065,10 @@ phl_mr_info_upt(struct phl_info_t *phl_info, struct rtw_wifi_role_link_t *rlink)
+ 			band_ctrl->op_type = MR_OP_TYPE_STATION_AP;
+ 		else if(band_ctrl->cur_info.ld_sta_num)
+ 			band_ctrl->op_type = MR_OP_TYPE_STATION_ONLY;
++		else if (band_ctrl->cur_info.ap_num)
++			band_ctrl->op_type = MR_OP_TYPE_AP_ONLY;
+ 		else
+-			band_ctrl->op_type = MR_OP_TYPE_STATION_AP;
++			band_ctrl->op_type = MR_OP_TYPE_NONE;
+ 	}
+ 	else{
+ 		band_ctrl->op_type = MR_OP_TYPE_NONE;
+@@ -4385,6 +4387,8 @@ phl_mr_check_ecsa(struct phl_info_t *phl_info,
+ 				continue;
+ 
+ 			rlink = phl_get_rlink_by_hw_band(wr, hw_band);
++			if (!rlink)
++				continue;
+ 
+ 			switch (wr->type) {
+ 			case PHL_RTYPE_STATION:
+@@ -4413,6 +4417,10 @@ phl_mr_check_ecsa(struct phl_info_t *phl_info,
+ 			}
+ 		}
+ 	}
++	/* ECSA moves a linked AP to a linked station's channel. */
++	if (!sta_rlink || !ap_rlink)
++		return;
++
+ 	if(sta_band_type == BAND_ON_24G){
+ 		if(ap_band_type == BAND_ON_24G)
+ 			reason = ECSA_START_MCC_24G_TO_24G;

@@ -60,11 +60,11 @@ For systemd (250+), use a **system install**, not a shim under a personal home d
 
 ```toml
 [tools]
-"github:manhavn/oswg" = "0.3.3"
+"github:manhavn/oswg" = "0.4.0"
 ```
 
 ```sh
-mise install --system github:manhavn/oswg@0.3.3
+mise install --system github:manhavn/oswg@0.4.0
 mise reshim --system
 sudo /usr/local/share/mise/shims/oswg service install --mode auto
 ```
@@ -74,6 +74,8 @@ sudo /usr/local/share/mise/shims/oswg service install --mode auto
 ## Multi-module Wi-Fi and Bluetooth (Linux, systemd)
 
 A kernel driver and firmware must already expose each wireless interface. The helpers do not install drivers or firmware. `oswg wifi status` reports each physical Wi-Fi radio, chipset ID, driver, AP support and usable 2.4/5 GHz channels. `oswg bluetooth status` reports each BlueZ adapter.
+
+For concurrent 2.4/5 GHz APs on a single RTL8851BU radio, apply `packaging/kernel/rtl8851bu-mcc.patch` to the rtl8851bu driver source, build `8851bu.ko` against the running kernel, install it under `/lib/modules/$(uname -r)/updates/`, run `depmod -a`, and add `options 8851bu rtw_country_code=VN rtw_mcc_en=1` to `/etc/modprobe.d/rtl8851bu.conf`. The unpatched driver advertises only one AP and one channel.
 
 Set `[network] mode = "bridge"` with the Ethernet bridge, `[wifi] enabled = true`, and `country` in `/etc/oswg/gateway.toml`. The legacy `interface` and `ssid` fields are only used to migrate the old `/etc/hostapd/hostapd.conf` configuration and to seed default SSIDs. Each detected module gets its own persistent profile:
 
@@ -145,7 +147,7 @@ rustup target add aarch64-unknown-linux-gnu
 # or: mise run build-arm64
 ```
 
-To package just one target, run `./scripts/package-release.sh 0.3.3 aarch64-unknown-linux-gnu` after building it. The separate `release.sh` command publishes a **single** archive via `gh`; do not run it for manual multi-platform uploads.
+To package just one target, run `./scripts/package-release.sh 0.4.0 aarch64-unknown-linux-gnu` after building it. The separate `release.sh` command publishes a **single** archive via `gh`; do not run it for manual multi-platform uploads.
 
 ## Security and networking notes
 
