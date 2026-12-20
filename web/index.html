@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Quản lý Wi-Fi · OSWG</title>
+  <title>Quản lý Wi-Fi &amp; Bluetooth · OSWG</title>
   <style>
     :root {
       --ink: #13213b; --muted: #586a83; --line: #e0e7f1; --blue: #2457df;
@@ -86,14 +86,14 @@
     .overview { grid-template-rows: 1fr auto; align-self: stretch }
     .hero { min-height: 224px; padding: 26px 30px; display: flex; flex-direction: column; justify-content: space-between; gap: 24px; border-radius: 18px; box-shadow: 0 6px 14px #174cc51c }
     .hero .art { position: absolute; width: 52%; max-width: 380px; top: 50%; right: -2%; transform: translateY(-50%); z-index: -1 }
-    #network-name { font-size: clamp(26px, 2.5vw, 34px); margin-top: 12px; width: 63%; overflow-wrap: anywhere; white-space: pre-wrap }
+    #network-name { font-size: clamp(24px, 2.4vw, 32px); margin-top: 12px; max-width: 68%; overflow-wrap: anywhere }
     .status, .badge, .count { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; line-height: 1.5; font-weight: 600; padding: 4px 10px; border-radius: 30px; white-space: nowrap }
     .status { background: #eff2f6; color: var(--muted) }
     .status::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor }
     .status.active { color: var(--green); background: #e4faf1 }
     .hero .status { color: white; background: #ffffff24; border: 1px solid #ffffff26 }
     .hero .active::before { background: #6bffca; box-shadow: 0 0 0 3px #76ffca22 }
-    .hero dl { display: flex; gap: clamp(14px,1.7vw,24px); max-width: 68%; flex-wrap: wrap }
+    .hero dl { display: flex; gap: clamp(14px,1.7vw,24px); max-width: 100%; flex-wrap: wrap }
     .hero dl div + div { padding-left: clamp(14px,1.7vw,24px); border-left: 1px solid #ffffff40 }
     .hero dt { color: #deebff; font-size: 13px }
     .hero dd { font-size: 23px; font-weight: 650; margin-top: 3px; overflow-wrap: anywhere }
@@ -113,13 +113,6 @@
     .section-title { padding: 20px var(--pad) }
     .count, .badge { color: var(--blue); background: var(--pale) }
     .badge { padding: 2px 8px; border-radius: 6px }
-    .radio { border-top: 1px solid var(--line); padding: 18px var(--pad); overflow-wrap: anywhere }
-    .radio-name { flex-wrap: wrap; gap: 6px 10px }
-    .hardware { margin-top: 4px; display: block }
-    .radio-stats { flex-wrap: wrap; gap: 6px 20px; margin-top: 16px; font-size: 14px }
-    .radio-stats .row { gap: 6px }
-    .radio-stats svg { width: 17px; height: 17px; color: var(--muted) }
-    .radio-stats .associated { margin-left: auto }
 
     /* Configuration */
     label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 7px }
@@ -129,11 +122,35 @@
     .password { position: relative }
     .password input { padding-right: 48px }
     .password button { position: absolute; right: 4px; top: 3px }
-    .settings { align-self: stretch; padding: var(--pad); display: flex; flex-direction: column; gap: var(--gap) }
-    .settings .section-title { padding: 0 }
-    .settings .actions { margin-top: auto; gap: 12px }
-    .settings .hint { display: block; margin-top: 6px }
-    .settings .primary { flex: 1 }
+    .password button:hover:enabled { background: transparent; border-color: transparent; color: var(--blue) }
+    /* Module cards */
+    .module-grid { display: grid; gap: var(--gap); padding: 0 var(--pad) var(--pad); grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)) }
+    .module-card { min-width: 0; border: 1px solid var(--line); border-radius: 14px; background: #fbfcff; padding: 18px; display: grid; gap: 14px; align-content: start }
+    .module-head { align-items: flex-start; gap: 12px }
+    .module-identity { min-width: 0; display: grid; gap: 8px }
+    .module-identity > .row { align-items: flex-start; gap: 10px }
+    .module-identity .tile { width: 32px; height: 32px; border-radius: 9px }
+    .module-identity .tile svg { width: 18px; height: 18px }
+    .module-iface { display: block; font-size: 16px; overflow-wrap: anywhere }
+    .module-id { display: block; color: var(--muted); font: 12px/1.3 ui-monospace, 'Liberation Mono', monospace; overflow-wrap: anywhere }
+    .module-hardware { display: block; color: var(--muted); overflow-wrap: anywhere }
+    .module-error, .module-message { margin: 0 }
+    .module-form { display: grid; gap: 14px; border-top: 1px solid var(--line); padding-top: 14px }
+    .module-form .hint { display: block; margin-top: 6px }
+    .module-form .notice { margin: 0 }
+    .module-actions { justify-content: flex-end; border-top: 1px solid var(--line); padding-top: 14px; gap: 10px }
+    .module-actions .primary { flex: 1; min-height: 42px; box-shadow: 0 3px 6px #154abc24 }
+    .field { min-width: 0 }
+    .auto-note { margin: -4px var(--pad) 18px; padding: 11px 14px; border-radius: 10px; background: #f0f5ff; color: #29436d; font-size: 13px; line-height: 1.55 }
+    .panel-notice { margin: 0 var(--pad) 16px }
+    .status.off { color: var(--muted); background: #eef2f7 }
+    .status.error { color: #a32b27; background: #fff1f0 }
+    .hero .status.off { color: white; background: #ffffff24; border: 1px solid #ffffff26 }
+    input[type="checkbox"] { width: 20px; height: 20px; flex: none; padding: 0; margin: 2px 0 0; accent-color: var(--blue); box-shadow: none; cursor: pointer }
+    .toggle-row, .check-row { display: flex; align-items: flex-start; gap: 11px; margin: 0; cursor: pointer; font-weight: 600 }
+    .toggle-row > span, .check-row > span { display: grid; gap: 2px; min-width: 0 }
+    .toggle-row small, .check-row small { font-weight: 400; display: block; line-height: 1.4 }
+    .check-row label { margin-bottom: 0; cursor: pointer }
     dialog { width: min(430px, 100% - 32px); padding: var(--pad); color: var(--ink) }
     dialog::backdrop { background: #08173985; backdrop-filter: blur(3px) }
     dialog p { margin-block: 16px 22px; color: var(--muted) }
@@ -206,9 +223,16 @@
       .hero dt { font-size: 12px }
       .section-title { padding-block: 16px }
       h2 { font-size: 17px }
-      .radio-stats { gap: 10px; font-size: 13px }
-      .radio-stats .associated { margin-left: 0 }
-      .radio > .row:first-child { align-items: start; flex-wrap: wrap }
+    }
+    @media (max-width: 850px) {
+      .module-grid { grid-template-columns: 1fr }
+    }
+    @media (max-width: 560px) {
+      .module-card { padding: 15px }
+      .module-head { flex-wrap: wrap }
+      .module-actions { flex-direction: column-reverse }
+      .module-actions > button { width: 100% }
+      #network-name { max-width: 100% }
     }
   </style>
 </head>
@@ -226,6 +250,7 @@
   <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
   <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
   <symbol id="copy-icon" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5c0-1-.8-2-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></symbol>
+  <symbol id="bluetooth" viewBox="0 0 24 24"><path d="m7 7 10 10-5 4V3l5 4L7 17"/></symbol>
   <linearGradient id="top" x2=".9" y2=".5"><stop stop-color="#b3d5ff"/><stop offset=".62" stop-color="#fff"/><stop offset="1" stop-color="#e4efff"/></linearGradient>
   <linearGradient id="edge"><stop stop-color="#b5d5ff"/><stop offset=".53" stop-color="#93baff"/><stop offset=".6" stop-color="#5484e4"/><stop offset="1" stop-color="#8aadff"/></linearGradient>
   <radialGradient id="glow"><stop stop-color="#95ebff" stop-opacity=".8"/><stop offset="1" stop-color="#4194ff" stop-opacity="0"/></radialGradient>
@@ -250,7 +275,7 @@
     <div class="welcome blue-panel">
       <div class="brand"><span class="logo"><svg aria-hidden="true"><use href="#wifi"/></svg></span>OSWG</div>
       <svg class="art" viewBox="0 0 360 250" aria-hidden="true"><use href="#router"/></svg>
-      <div><h1>Quản lý Wi-Fi</h1><p>Theo dõi thiết bị kết nối và cấu hình các bộ phát Wi-Fi trên cùng một màn hình.</p></div>
+      <div><h1>Quản lý Wi-Fi &amp; Bluetooth</h1><p>Theo dõi thiết bị kết nối và cấu hình từng bộ phát Wi-Fi, Bluetooth trên cùng một màn hình.</p></div>
     </div>
     <form id="login" class="stack">
       <div><h2>Đăng nhập</h2><p>Dùng khóa quản trị của OSWG, không phải mật khẩu Wi-Fi.</p></div>
@@ -284,49 +309,42 @@
   </header>
   <main class="wrap stack">
     <div class="row between heading">
-      <h1>Quản lý Wi-Fi</h1>
+      <h1>Quản lý Wi-Fi &amp; Bluetooth</h1>
       <div class="row"><small id="updated"></small><button id="refresh"><svg aria-hidden="true"><use href="#refresh-icon"/></svg>Làm mới</button></div>
     </div>
     <div id="load-error" class="notice" role="alert"></div>
     <div class="columns">
-      <div class="overview stack">
+      <section class="panel" aria-labelledby="wifi-title">
+        <div class="section-title between">
+          <div class="row"><span class="tile"><svg aria-hidden="true"><use href="#antenna"/></svg></span><h2 id="wifi-title">Bộ phát Wi-Fi</h2><span class="count" id="wifi-count"></span></div>
+          <button id="refresh-wifi" type="button"><svg aria-hidden="true"><use href="#refresh-icon"/></svg>Làm mới</button>
+        </div>
+        <p class="auto-note">Mỗi bộ phát Wi-Fi có cấu hình riêng. Khi cắm lại hoặc thêm adapter mới, OSWG tự động quét và áp dụng lại cấu hình đã lưu: adapter đang bật được bật lại, adapter đã tắt vẫn tắt, adapter mới được tạo cấu hình bật sẵn với tên mặc định.</p>
+        <div id="wifi-error" class="notice panel-notice" role="alert"></div>
+        <div id="wifi-modules" class="module-grid"></div>
+        <p id="no-wifi" class="empty" hidden>Chưa phát hiện adapter Wi-Fi nào.</p>
+      </section>
+      <div class="stack">
         <section class="hero blue-panel" aria-label="Tổng quan mạng">
           <svg class="art" viewBox="0 0 360 250" aria-hidden="true"><use href="#router"/></svg>
-          <div><span id="broadcast" class="status"></span><h2 id="network-name" dir="auto"></h2></div>
+          <div><span id="broadcast" class="status"></span><h2 id="network-name"></h2></div>
           <dl>
             <div><dt>Thiết bị kết nối</dt><dd id="total"></dd></div>
-            <div><dt>Bộ phát hoạt động</dt><dd id="active"></dd></div>
+            <div><dt>Bộ phát Wi-Fi</dt><dd id="active"></dd></div>
             <div><dt>Bridge</dt><dd id="bridge"></dd></div>
           </dl>
         </section>
-        <section class="panel">
-          <div class="section-title"><span class="tile"><svg aria-hidden="true"><use href="#antenna"/></svg></span><h2>Bộ phát Wi-Fi</h2><span class="count" id="radio-count"></span></div>
-          <div id="radios"></div>
-          <p class="empty" id="no-radios" hidden>Chưa phát hiện bộ phát Wi-Fi.</p>
+        <section class="panel" aria-labelledby="bt-title">
+          <div class="section-title between">
+            <div class="row"><span class="tile"><svg aria-hidden="true"><use href="#bluetooth"/></svg></span><h2 id="bt-title">Bluetooth</h2><span class="count" id="bt-count"></span></div>
+            <button id="refresh-bt" type="button"><svg aria-hidden="true"><use href="#refresh-icon"/></svg>Làm mới</button>
+          </div>
+          <p class="auto-note">Cấu hình được lưu riêng cho từng adapter Bluetooth. Khi cắm lại hoặc thêm adapter mới, OSWG tự động nhận diện và áp dụng lại trạng thái đã lưu; adapter mới mặc định được bật.</p>
+          <div id="bt-error" class="notice panel-notice" role="alert"></div>
+          <div id="bt-modules" class="module-grid"></div>
+          <p id="no-bt" class="empty" hidden>Chưa phát hiện adapter Bluetooth nào.</p>
         </section>
       </div>
-      <form id="settings" class="panel settings" novalidate>
-        <div class="section-title between">
-          <div class="row"><span class="tile"><svg aria-hidden="true"><use href="#sliders"/></svg></span><h2>Cấu hình Wi-Fi</h2></div>
-          <button type="button" id="undo" hidden>Hoàn tác</button>
-        </div>
-        <div>
-          <div class="row between"><label for="ssid">Tên mạng (SSID)</label><small id="bytes"></small></div>
-          <input id="ssid" autocomplete="off" autocapitalize="none" spellcheck="false" required dir="auto" aria-describedby="bytes">
-        </div>
-        <div>
-          <label for="channel">Kênh phát chính · 2,4 GHz</label>
-          <select id="channel" required aria-describedby="channel-info"></select>
-          <small id="channel-info" class="hint"></small>
-        </div>
-        <div>
-          <label for="password">Mật khẩu Wi-Fi mới</label>
-          <div class="password"><input id="password" type="password" placeholder="Để trống để giữ mật khẩu hiện tại" autocomplete="new-password" aria-describedby="password-info" autocapitalize="none" spellcheck="false"><button class="icon-button" type="button" aria-label="Hiện mật khẩu"><svg aria-hidden="true"><use href="#visible"/></svg></button></div>
-          <small id="password-info" class="hint">8–63 ký tự ASCII in được, không dấu.</small>
-        </div>
-        <div id="save-result" class="notice" role="status"></div>
-        <div class="row actions"><button class="primary" type="submit" id="save" disabled><svg aria-hidden="true"><use href="#check"/></svg><span>Lưu thay đổi</span></button></div>
-      </form>
     </div>
     <section class="panel clients">
       <div class="section-title"><span class="tile"><svg aria-hidden="true"><use href="#devices"/></svg></span><h2>Thiết bị đang kết nối</h2><span class="count" id="client-count"></span></div>
@@ -352,7 +370,7 @@
       <div id="versions" class="version-list" aria-live="polite"></div>
       <div id="versions-result" class="notice" role="status"></div>
     </section>
-    <footer>Tự động làm mới trạng thái Wi-Fi sau mỗi 15 giây</footer>
+    <footer>Tự động làm mới trạng thái Wi-Fi và Bluetooth sau mỗi 15 giây</footer>
   </main>
 </div>
 
@@ -390,18 +408,81 @@
   </form>
 </dialog>
 
-<template id="radio-template">
-  <article class="radio">
-    <div class="row between">
-      <div class="row radio-name"><strong></strong><span class="badge">Chính</span></div>
+<template id="wifi-template">
+  <article class="module-card" data-id="">
+    <div class="module-head row between">
+      <div class="module-identity">
+        <div class="row">
+          <span class="tile" aria-hidden="true"><svg><use href="#wifi"/></svg></span>
+          <div><strong class="module-iface"></strong><small class="module-id"></small></div>
+        </div>
+        <small class="module-hardware"></small>
+      </div>
       <span class="status"></span>
     </div>
-    <small class="hardware"></small>
-    <div class="row radio-stats">
-      <span class="row band"><svg aria-hidden="true"><use href="#wifi"/></svg><span></span></span>
-      <span class="current-channel"></span>
-      <span class="row associated"><svg aria-hidden="true"><use href="#devices"/></svg><span></span></span>
+    <p class="notice module-error" role="alert" hidden></p>
+    <form class="module-form" novalidate>
+      <div class="field">
+        <div class="row between"><label class="ssid-label" for="">Tên mạng (SSID)</label><small class="bytes"></small></div>
+        <input class="ssid" autocomplete="off" autocapitalize="none" spellcheck="false" required dir="auto">
+      </div>
+      <div class="field">
+        <div class="row between"><label class="channel-label" for="">Kênh phát</label><small class="current-info"></small></div>
+        <select class="channel" required></select>
+        <small class="channel-info hint"></small>
+      </div>
+      <div class="field">
+        <label class="password-label" for="">Mật khẩu Wi-Fi</label>
+        <div class="password"><input class="password" type="password" autocomplete="new-password" autocapitalize="none" spellcheck="false"><button class="icon-button" type="button" aria-label="Hiện mật khẩu"><svg aria-hidden="true"><use href="#visible"/></svg></button></div>
+        <small class="hint">Để trống nếu không đổi. Mật khẩu 8–63 ký tự ASCII in được, không dấu.</small>
+      </div>
+      <label class="toggle-row">
+        <input class="enabled" type="checkbox">
+        <span>Bật bộ phát Wi-Fi<small>Bỏ chọn để tắt adapter này. Cấu hình vẫn được giữ lại cho lần cắm sau.</small></span>
+      </label>
+      <div class="module-actions row">
+        <button class="primary save" type="submit"><svg aria-hidden="true"><use href="#check"/></svg><span>Lưu cấu hình</span></button>
+      </div>
+      <p class="notice module-message success" role="status" hidden></p>
+    </form>
+  </article>
+</template>
+<template id="bt-template">
+  <article class="module-card" data-id="">
+    <div class="module-head row between">
+      <div class="module-identity">
+        <div class="row">
+          <span class="tile" aria-hidden="true"><svg><use href="#bluetooth"/></svg></span>
+          <div><strong class="module-iface"></strong><small class="module-id"></small></div>
+        </div>
+        <small class="module-hardware"></small>
+      </div>
+      <span class="status"></span>
     </div>
+    <p class="notice module-error" role="alert" hidden></p>
+    <form class="module-form" novalidate>
+      <label class="toggle-row">
+        <input class="enabled" type="checkbox">
+        <span>Bật Bluetooth<small>Bỏ chọn để tắt adapter này. Cấu hình vẫn được giữ lại cho lần cắm sau.</small></span>
+      </label>
+      <div class="field">
+        <label class="name-label" for="">Tên hiển thị</label>
+        <input class="name" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="248" dir="auto">
+        <small class="hint">Tên phát hiện được của adapter này.</small>
+      </div>
+      <div class="field check-row">
+        <input class="discoverable" id="" type="checkbox">
+        <label for="">Có thể phát hiện<small>Cho phép thiết bị khác tìm thấy adapter này.</small></label>
+      </div>
+      <div class="field check-row">
+        <input class="pairable" id="" type="checkbox">
+        <label for="">Có thể ghép nối<small>Cho phép ghép nối thiết bị Bluetooth mới.</small></label>
+      </div>
+      <div class="module-actions row">
+        <button class="primary save" type="submit"><svg aria-hidden="true"><use href="#check"/></svg><span>Lưu cấu hình</span></button>
+      </div>
+      <p class="notice module-message success" role="status" hidden></p>
+    </form>
   </article>
 </template>
 <template id="client-template">
@@ -412,10 +493,14 @@
   'use strict';
   const $ = id => document.getElementById(id);
   window.addEventListener('beforeunload', () => clearTimeout(updateTimer));
-  const ssid = $('ssid'), password = $('password'), channel = $('channel'), key = $('key');
+  const key = $('key');
   const encoder = new TextEncoder();
   const storageKey = 'oswg.admin';
-  let token = '', network = null, pending = null, saving = false;
+  let token = '', wifi = null, bluetooth = null, pending = null, confirmAction = null;
+  const wifiCards = new Map();
+  const btCards = new Map();
+  const pendingSaves = new Map();
+  let uid = 0;
 
   function storeToken(value) {
     token = value;
@@ -425,15 +510,14 @@
     } catch { /* Session storage may be disabled; keep the key in this tab's memory only. */ }
   }
 
-  function reveal(input, show) {
+  function setReveal(input, show, label = 'mật khẩu') {
     input.type = show ? 'text' : 'password';
     const button = input.nextElementSibling;
-    button.setAttribute('aria-label', (show ? 'Ẩn ' : 'Hiện ') + (input === key ? 'khóa quản trị' : 'mật khẩu'));
+    button.setAttribute('aria-label', `${show ? 'Ẩn' : 'Hiện'} ${label}`);
     button.querySelector('use').setAttribute('href', show ? '#invisible' : '#visible');
   }
-  for (const input of [key, password]) {
-    input.nextElementSibling.addEventListener('click', () => reveal(input, input.type === 'password'));
-  }
+  setReveal(key, false, 'khóa quản trị');
+  key.nextElementSibling.addEventListener('click', () => setReveal(key, key.type === 'password', 'khóa quản trị'));
 
   $('copy').hidden = !navigator.clipboard;
   $('copy').addEventListener('click', async () => {
@@ -467,8 +551,8 @@
     const row = $('client-template').content.firstElementChild.cloneNode(true);
     const cells = row.cells;
     headings.forEach((heading, index) => { cells[index].dataset.label = heading.textContent; });
-    cells[0].textContent = client.mac;
-    cells[1].textContent = iface;
+    cells[0].textContent = client.mac || '—';
+    cells[1].textContent = iface || '—';
     const signal = client.signal;
     if (signal == null) cells[2].textContent = '—';
     else {
@@ -483,110 +567,527 @@
     return row;
   }
 
-  function showStatus(element, active) {
-    element.classList.toggle('active', active);
-    element.textContent = active ? 'Đang phát' : 'Không phát';
-  }
-
-  function radioCard(radio, primary) {
-    const card = $('radio-template').content.firstElementChild.cloneNode(true);
-    card.querySelector('strong').textContent = radio.interface;
-    card.querySelector('.badge').hidden = !primary;
-    showStatus(card.querySelector('.status'), radio.active);
-    card.querySelector('.hardware').textContent = [radio.device, radio.driver].filter(Boolean).join(' · ');
-    if (radio.active) {
-      card.querySelector('.band span').textContent = radio.frequency < 3000 ? '2,4 GHz' : '5 GHz';
-      card.querySelector('.current-channel').textContent = `Kênh ${radio.channel} · ${radio.frequency} MHz`;
-    } else {
-      const bands = [];
-      if (radio.channels.some(n => n <= 14)) bands.push('2,4 GHz');
-      if (radio.channels.some(n => n > 14)) bands.push('5 GHz');
-      card.querySelector('.band span').textContent = bands.length ? `Hỗ trợ ${bands.join(' / ')}` : 'Không có kênh khả dụng';
-      card.querySelector('.current-channel').hidden = true;
+  function renderClients(modules) {
+    const fragment = document.createDocumentFragment();
+    for (const module of modules) {
+      for (const client of (Array.isArray(module.clients) ? module.clients : [])) {
+        fragment.append(clientRow(client, module.interface || module.id));
+      }
     }
-    card.querySelector('.associated span').textContent = `${radio.clients.length} thiết bị`;
-    return card;
-  }
-
-  function dirty() {
-    return network && (ssid.value !== network.ssid || Number(channel.value) !== network.channel || password.value !== '');
-  }
-
-  function validate() {
-    const size = encoder.encode(ssid.value).length;
-    $('bytes').textContent = `${size}/32 byte`;
-    let error = '';
-    if (!size || size > 32) error = 'Tên mạng phải dài từ 1 đến 32 byte UTF-8.';
-    else if (ssid.value.trim() !== ssid.value) error = 'Tên mạng không được bắt đầu hoặc kết thúc bằng khoảng trắng.';
-    else if (/[\\\p{Cc}]/u.test(ssid.value)) error = 'Tên mạng không được chứa dấu gạch chéo ngược hoặc ký tự điều khiển.';
-    ssid.setCustomValidity(error);
-    password.setCustomValidity(password.value && !/^[\x20-\x7e]{8,63}$/.test(password.value)
-      ? 'Mật khẩu phải có 8–63 ký tự ASCII in được, không dấu.' : '');
-    const edited = dirty();
-    $('undo').hidden = !edited;
-    $('save').disabled = !edited || saving || !channel.value || channel.selectedOptions[0].disabled;
-  }
-
-  function syncForm(keepDraft) {
-    if (!keepDraft) {
-      ssid.value = network.ssid;
-      password.value = '';
-      reveal(password, false);
-    }
-    const selected = keepDraft ? Number(channel.value) : network.channel;
-    const primary = network.radios.find(radio => radio.interface === network.interface);
-    const channels = primary ? primary.channels.filter(n => n >= 1 && n <= 14) : [];
-    const unavailable = !channels.includes(selected);
-    if (unavailable) channels.unshift(selected);
-    if (channel.length !== channels.length || channels.some((n, i) => Number(channel.options[i].value) !== n || channel.options[i].disabled !== (unavailable && i === 0))) {
-      channel.replaceChildren(...channels.map(n => {
-        const option = new Option(`Kênh ${n} · ${n === 14 ? 2484 : 2407 + 5 * n} MHz`, n);
-        option.disabled = unavailable && n === selected;
-        return option;
-      }));
-    }
-    channel.value = String(selected);
-    $('channel-info').textContent = unavailable ? 'Kênh này không khả dụng. Kiểm tra bộ phát chính hoặc chọn kênh khác.' : `Bộ phát chính: ${network.interface}`;
-    validate();
-  }
-
-  function render(data, applied) {
-    const keepDraft = !applied && dirty();
-    network = data;
-    $('hostname').textContent = data.hostname;
-    $('ip').textContent = data.ip;
-    $('network-name').textContent = data.ssid;
-    $('bridge').textContent = data.bridge;
-    const active = data.radios.filter(radio => radio.active).length;
-    showStatus($('broadcast'), active > 0);
-    $('active').textContent = `${active}/${data.radios.length}`;
-    $('radio-count').textContent = data.radios.length;
-    $('radios').replaceChildren(...data.radios.map(radio => radioCard(radio, radio.interface === data.interface)));
-    $('no-radios').hidden = data.radios.length !== 0;
-    const clients = document.createDocumentFragment();
-    for (const radio of data.radios) {
-      for (const client of radio.clients) clients.append(clientRow(client, radio.interface));
-    }
-    const total = clients.childElementCount;
+    const total = fragment.childElementCount;
     $('total').textContent = $('client-count').textContent = total;
     $('client-table').hidden = !total;
     $('no-clients').hidden = total !== 0;
-    $('clients').replaceChildren(clients);
-    $('updated').textContent = `Cập nhật lúc ${new Date().toLocaleTimeString('vi-VN')}`;
-    $('load-error').textContent = '';
-    syncForm(keepDraft);
+    $('clients').replaceChildren(fragment);
   }
 
-  function saveMessage(message, success = false) {
-    $('save-result').classList.toggle('success', success);
-    $('save-result').textContent = message;
+  function setStatus(element, text, state = '') {
+    element.textContent = text;
+    element.classList.toggle('active', state === 'active');
+    element.classList.toggle('off', state === 'off');
+    element.classList.toggle('error', state === 'error');
+  }
+
+  function wifiStatus(module) {
+    if (module.error) return ['Lỗi', 'error'];
+    if (!module.enabled) return ['Đã tắt', 'off'];
+    if (module.active) return ['Đang phát', 'active'];
+    return ['Không phát', ''];
+  }
+
+  function btStatus(module) {
+    if (module.error) return ['Lỗi', 'error'];
+    if (!module.enabled) return ['Đã tắt', 'off'];
+    if (module.available === false) return ['Không khả dụng', 'off'];
+    if (module.powered) return ['Đang bật', 'active'];
+    return ['Chưa bật', 'off'];
+  }
+
+  function channelFrequency(channel, band) {
+    if (band === 'two') return channel === 14 ? 2484 : 2407 + 5 * channel;
+    return 5000 + 5 * channel;
+  }
+
+  function wifiEntries(module) {
+    const entries = [];
+    const seen = new Set();
+    const add = (value, band) => {
+      const channel = Number(value);
+      if (!Number.isFinite(channel) || channel <= 0 || seen.has(channel)) return;
+      seen.add(channel);
+      const reported = channel === Number(module.channel) && Number.isFinite(Number(module.frequency)) && Number(module.frequency) > 0;
+      entries.push({ n: channel, band, freq: reported ? Number(module.frequency) : channelFrequency(channel, band), unavailable: false });
+    };
+    const two = Array.isArray(module.channels?.two) ? module.channels.two : [];
+    const five = Array.isArray(module.channels?.five) ? module.channels.five : [];
+    for (const value of two) add(value, 'two');
+    for (const value of five) add(value, 'five');
+    const current = Number(module.channel);
+    if (Number.isFinite(current) && current > 0 && !seen.has(current)) {
+      const band = (Number(module.frequency) >= 3000 || current > 14) ? 'five' : 'two';
+      const reported = Number.isFinite(Number(module.frequency)) && Number(module.frequency) > 0;
+      entries.push({ n: current, band, freq: reported ? Number(module.frequency) : channelFrequency(current, band), unavailable: true });
+    }
+    return entries;
+  }
+
+  function wifiDirty(c) {
+    const module = c.module;
+    if (!module) return false;
+    return c.ssid.value !== (module.ssid ?? '') ||
+      c.password.value !== '' ||
+      c.enabled.checked !== !!module.enabled ||
+      String(c.channel.value) !== String(module.channel ?? '');
+  }
+
+  function btDirty(c) {
+    const module = c.module;
+    if (!module) return false;
+    return c.enabled.checked !== !!module.enabled ||
+      c.name.value !== (module.name ?? '') ||
+      c.discoverable.checked !== !!module.discoverable ||
+      c.pairable.checked !== !!module.pairable;
+  }
+
+  function validateWifiCard(c) {
+    const ssidValue = c.ssid.value;
+    const bytes = encoder.encode(ssidValue).length;
+    c.bytes.textContent = `${bytes}/32 byte`;
+    let error = '', field = null;
+    if (c.enabled.checked) {
+      if (!bytes || bytes > 32) { error = 'Tên mạng phải dài từ 1 đến 32 byte UTF-8.'; field = c.ssid; }
+      else if (ssidValue.trim() !== ssidValue) { error = 'Tên mạng không được bắt đầu hoặc kết thúc bằng khoảng trắng.'; field = c.ssid; }
+      else if (/[\\\p{Cc}]/u.test(ssidValue)) { error = 'Tên mạng không được chứa dấu gạch chéo ngược hoặc ký tự điều khiển.'; field = c.ssid; }
+      if (!error) {
+        const option = c.channel.selectedOptions[0];
+        if (!c.channel.value || !option || option.disabled) { error = 'Kênh phát không khả dụng. Hãy chọn kênh khác.'; field = c.channel; }
+      }
+    } else if (bytes) {
+      if (bytes > 32) { error = 'Tên mạng phải dài từ 1 đến 32 byte UTF-8.'; field = c.ssid; }
+      else if (ssidValue.trim() !== ssidValue) { error = 'Tên mạng không được bắt đầu hoặc kết thúc bằng khoảng trắng.'; field = c.ssid; }
+      else if (/[\\\p{Cc}]/u.test(ssidValue)) { error = 'Tên mạng không được chứa dấu gạch chéo ngược hoặc ký tự điều khiển.'; field = c.ssid; }
+    }
+    if (!error && c.password.value && !/^[\x20-\x7e]{8,63}$/.test(c.password.value)) {
+      error = 'Mật khẩu phải có 8–63 ký tự ASCII in được, không dấu.';
+      field = c.password;
+    }
+    c.ssid.setCustomValidity(field === c.ssid ? error : '');
+    c.channel.setCustomValidity(field === c.channel ? error : '');
+    c.password.setCustomValidity(field === c.password ? error : '');
+    c.validationError = error;
+    c.invalidField = field;
+    return error;
+  }
+
+  function validateBtCard(c) {
+    const value = c.name.value;
+    const bytes = encoder.encode(value).length;
+    let error = '';
+    if (!value.trim()) error = 'Tên Bluetooth không được để trống.';
+    else if (bytes > 248) error = 'Tên Bluetooth tối đa 248 byte UTF-8.';
+    else if (/\p{Cc}/u.test(value)) error = 'Tên Bluetooth không được chứa ký tự điều khiển.';
+    c.name.setCustomValidity(error);
+    c.validationError = error;
+    c.invalidField = error ? c.name : null;
+    return error;
+  }
+
+  function cardError(c) {
+    const text = c.actionError || c.module?.error || '';
+    c.error.textContent = text;
+    c.error.hidden = !text;
+  }
+
+  function cardMessage(c, text = '') {
+    c.message.textContent = text;
+    c.message.hidden = !text;
+  }
+
+  function updateCardControls(c) {
+    for (const control of c.form.querySelectorAll('input, select, button')) control.disabled = c.saving;
+    if (c.type === 'bt') {
+      c.discoverable.disabled = c.saving || !c.enabled.checked;
+      c.pairable.disabled = c.saving || !c.enabled.checked;
+    }
+    c.save.disabled = c.saving || !c.dirty();
+    c.saveLabel.textContent = c.saving ? 'Đang lưu…' : 'Lưu cấu hình';
+  }
+
+  function cardEdited(c) {
+    cardMessage(c, '');
+    c.actionError = '';
+    if (c.type === 'wifi') validateWifiCard(c);
+    else validateBtCard(c);
+    if (c.tried && c.validationError) c.actionError = c.validationError;
+    cardError(c);
+    updateCardControls(c);
+  }
+
+  function buildWifiCard() {
+    const card = $('wifi-template').content.firstElementChild.cloneNode(true);
+    const n = ++uid;
+    const c = {
+      type: 'wifi', el: card, form: card.querySelector('form'),
+      iface: card.querySelector('.module-iface'), idEl: card.querySelector('.module-id'),
+      hardware: card.querySelector('.module-hardware'), status: card.querySelector('.status'),
+      error: card.querySelector('.module-error'), message: card.querySelector('.module-message'),
+      ssid: card.querySelector('.ssid'), bytes: card.querySelector('.bytes'),
+      channel: card.querySelector('.channel'), channelInfo: card.querySelector('.channel-info'),
+      currentInfo: card.querySelector('.current-info'), password: card.querySelector('.password input'),
+      reveal: card.querySelector('.password button'), enabled: card.querySelector('.enabled'),
+      save: card.querySelector('.save'), saveLabel: card.querySelector('.save span'),
+      channelSig: '', module: null, saving: false, tried: false,
+      actionError: '', validationError: '', invalidField: null,
+      saveController: null, saveKey: ''
+    };
+    c.ssid.id = `wifi-ssid-${n}`;
+    card.querySelector('.ssid-label').htmlFor = c.ssid.id;
+    c.channel.id = `wifi-channel-${n}`;
+    card.querySelector('.channel-label').htmlFor = c.channel.id;
+    c.password.id = `wifi-password-${n}`;
+    card.querySelector('.password-label').htmlFor = c.password.id;
+    c.reveal.addEventListener('click', () => setReveal(c.password, c.password.type === 'password'));
+    c.dirty = () => wifiDirty(c);
+    c.form.addEventListener('input', () => cardEdited(c));
+    c.form.addEventListener('change', () => cardEdited(c));
+    c.form.addEventListener('submit', event => { event.preventDefault(); submitWifi(c); });
+    return c;
+  }
+
+  function buildBtCard() {
+    const card = $('bt-template').content.firstElementChild.cloneNode(true);
+    const n = ++uid;
+    const c = {
+      type: 'bt', el: card, form: card.querySelector('form'),
+      iface: card.querySelector('.module-iface'), idEl: card.querySelector('.module-id'),
+      hardware: card.querySelector('.module-hardware'), status: card.querySelector('.status'),
+      error: card.querySelector('.module-error'), message: card.querySelector('.module-message'),
+      enabled: card.querySelector('.enabled'), name: card.querySelector('.name'),
+      discoverable: card.querySelector('.discoverable'), pairable: card.querySelector('.pairable'),
+      save: card.querySelector('.save'), saveLabel: card.querySelector('.save span'),
+      module: null, saving: false, tried: false,
+      actionError: '', validationError: '', invalidField: null,
+      saveController: null, saveKey: ''
+    };
+    c.name.id = `bt-name-${n}`;
+    card.querySelector('.name-label').htmlFor = c.name.id;
+    c.discoverable.id = `bt-discoverable-${n}`;
+    c.discoverable.nextElementSibling.htmlFor = c.discoverable.id;
+    c.pairable.id = `bt-pairable-${n}`;
+    c.pairable.nextElementSibling.htmlFor = c.pairable.id;
+    c.dirty = () => btDirty(c);
+    c.form.addEventListener('input', () => cardEdited(c));
+    c.form.addEventListener('change', () => cardEdited(c));
+    c.form.addEventListener('submit', event => { event.preventDefault(); submitBt(c); });
+    return c;
+  }
+
+  function syncWifiCard(c, module, force) {
+    const wasDirty = c.module ? wifiDirty(c) : false;
+    const focused = c.el.contains(document.activeElement);
+    c.module = module;
+    const reset = force || (!wasDirty && !focused);
+    const iface = module.interface || module.id || 'Wi-Fi';
+    c.el.dataset.id = module.id;
+    c.iface.textContent = iface;
+    c.idEl.textContent = [module.id !== iface ? module.id : '', module.mac].filter(Boolean).join(' · ') || '—';
+    c.hardware.textContent = [module.device, module.driver, module.phy ? `phy ${module.phy}` : ''].filter(Boolean).join(' · ') || 'Không rõ thiết bị/trình điều khiển';
+    setStatus(c.status, ...wifiStatus(module));
+    if (reset) {
+      c.ssid.value = module.ssid ?? '';
+      c.password.value = '';
+      setReveal(c.password, false);
+      c.enabled.checked = !!module.enabled;
+      c.tried = false;
+      c.actionError = '';
+      c.validationError = '';
+      cardMessage(c, '');
+    }
+    const entries = wifiEntries(module);
+    const sig = entries.map(entry => `${entry.n}:${entry.band}:${entry.unavailable ? 1 : 0}:${entry.freq}`).join('|');
+    const wanted = reset ? String(module.channel ?? '') : c.channel.value;
+    if (c.channelSig !== sig) {
+      c.channelSig = sig;
+      const groups = [];
+      for (const [band, label] of [['two', '2,4 GHz'], ['five', '5 GHz']]) {
+        const items = entries.filter(entry => entry.band === band && !entry.unavailable);
+        if (!items.length) continue;
+        const group = document.createElement('optgroup');
+        group.label = label;
+        for (const item of items) group.append(new Option(`Kênh ${item.n} · ${item.freq} MHz`, String(item.n)));
+        groups.push(group);
+      }
+      const unavailable = entries.filter(entry => entry.unavailable);
+      if (unavailable.length) {
+        const group = document.createElement('optgroup');
+        group.label = 'Kênh không khả dụng';
+        for (const item of unavailable) {
+          const option = new Option(`Kênh ${item.n} · ${item.freq} MHz`, String(item.n));
+          option.disabled = true;
+          group.append(option);
+        }
+        groups.push(group);
+      }
+      if (!groups.length) {
+        const option = new Option('Không có kênh khả dụng', '');
+        option.disabled = true;
+        groups.push(option);
+      }
+      c.channel.replaceChildren(...groups);
+    }
+    const options = [...c.channel.options];
+    const availableValues = options.filter(option => option.value !== '' && !option.disabled).map(option => option.value);
+    if (wanted && options.some(option => option.value === wanted)) c.channel.value = wanted;
+    else c.channel.value = availableValues[0] || '';
+    const bands = [];
+    if (Array.isArray(module.channels?.two) && module.channels.two.length) bands.push('2,4 GHz');
+    if (Array.isArray(module.channels?.five) && module.channels.five.length) bands.push('5 GHz');
+    c.channelInfo.textContent = bands.length ? `Hỗ trợ ${bands.join(' và ')}.` : 'Bộ phát không cung cấp kênh khả dụng.';
+    c.currentInfo.textContent = module.active
+      ? [module.channel != null ? `Kênh ${module.channel}` : '', module.frequency ? `${module.frequency} MHz` : ''].filter(Boolean).join(' · ')
+      : (!module.enabled ? 'Đã tắt' : 'Chưa phát');
+    validateWifiCard(c);
+    cardError(c);
+    updateCardControls(c);
+  }
+
+  function syncBtCard(c, module, force) {
+    const wasDirty = c.module ? btDirty(c) : false;
+    const focused = c.el.contains(document.activeElement);
+    c.module = module;
+    const reset = force || (!wasDirty && !focused);
+    const hci = module.hci || module.id || 'Bluetooth';
+    c.el.dataset.id = module.id;
+    c.iface.textContent = hci;
+    c.idEl.textContent = [module.id !== hci ? module.id : '', module.address].filter(Boolean).join(' · ') || '—';
+    c.hardware.textContent = [module.device, module.driver].filter(Boolean).join(' · ') || 'Không rõ thiết bị/trình điều khiển';
+    setStatus(c.status, ...btStatus(module));
+    if (reset) {
+      c.enabled.checked = !!module.enabled;
+      c.name.value = module.name ?? '';
+      c.discoverable.checked = !!module.discoverable;
+      c.pairable.checked = !!module.pairable;
+      c.tried = false;
+      c.actionError = '';
+      c.validationError = '';
+      cardMessage(c, '');
+    }
+    validateBtCard(c);
+    cardError(c);
+    updateCardControls(c);
+  }
+
+  function renderWifi(data, appliedId = null, appliedMessage = '') {
+    wifi = data;
+    const modules = Array.isArray(data.modules) ? data.modules : [];
+    $('hostname').textContent = data.hostname || '';
+    $('ip').textContent = data.ip || '';
+    $('bridge').textContent = data.bridge || '—';
+    const activeModules = modules.filter(module => module.enabled && module.active && !module.error);
+    $('active').textContent = `${activeModules.length}/${modules.length}`;
+    $('wifi-count').textContent = modules.length;
+    const broadcasting = activeModules.length > 0;
+    setStatus($('broadcast'), broadcasting ? 'Đang phát' : 'Không phát', broadcasting ? 'active' : 'off');
+    const activeNames = activeModules.map(module => module.ssid || module.interface || module.id).filter(Boolean);
+    $('network-name').textContent = activeNames.length
+      ? activeNames.join(' · ')
+      : (modules.length ? 'Chưa có bộ phát nào đang phát' : 'Chưa phát hiện bộ phát Wi-Fi');
+    const applied = appliedId == null ? null : String(appliedId);
+    const seen = new Set();
+    const ordered = [];
+    for (const module of modules) {
+      const key = String(module.id);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      let c = wifiCards.get(key);
+      if (!c) { c = buildWifiCard(); wifiCards.set(key, c); }
+      syncWifiCard(c, module, applied === key);
+      ordered.push(c.el);
+    }
+    for (const [key, c] of [...wifiCards]) {
+      if (!seen.has(key)) { abortCard(c); wifiCards.delete(key); }
+    }
+    replaceCards($('wifi-modules'), ordered);
+    $('no-wifi').hidden = modules.length !== 0;
+    if (applied && appliedMessage) {
+      const c = wifiCards.get(applied);
+      if (c) cardMessage(c, appliedMessage);
+    }
+    renderClients(modules);
+  }
+
+  function renderBluetooth(data, appliedId = null, appliedMessage = '') {
+    bluetooth = data;
+    const modules = Array.isArray(data.modules) ? data.modules : [];
+    $('bt-count').textContent = `${modules.filter(module => module.enabled && module.powered).length}/${modules.length}`;
+    const applied = appliedId == null ? null : String(appliedId);
+    const seen = new Set();
+    const ordered = [];
+    for (const module of modules) {
+      const key = String(module.id);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      let c = btCards.get(key);
+      if (!c) { c = buildBtCard(); btCards.set(key, c); }
+      syncBtCard(c, module, applied === key);
+      ordered.push(c.el);
+    }
+    for (const [key, c] of [...btCards]) {
+      if (!seen.has(key)) { abortCard(c); btCards.delete(key); }
+    }
+    replaceCards($('bt-modules'), ordered);
+    $('no-bt').hidden = modules.length !== 0;
+    if (applied && appliedMessage) {
+      const c = btCards.get(applied);
+      if (c) cardMessage(c, appliedMessage);
+    }
+  }
+
+  function replaceCards(container, nodes) {
+    const current = container.children;
+    if (current.length === nodes.length && nodes.every((node, index) => current[index] === node)) return;
+    container.replaceChildren(...nodes);
+  }
+
+  function abortCard(c) {
+    const controller = c.saveController;
+    c.saveController = null;
+    if (c.saveKey) pendingSaves.delete(c.saveKey);
+    c.saveKey = '';
+    c.saving = false;
+    if (controller) controller.abort();
+  }
+
+  function openConfirm({ title, description, run }) {
+    confirmAction = run;
+    $('confirm-title').textContent = title;
+    $('confirm-description').textContent = description;
+    $('confirm').returnValue = 'cancel';
+    $('confirm').showModal();
+  }
+
+  function submitWifi(c) {
+    c.tried = true;
+    const error = validateWifiCard(c);
+    if (error) {
+      c.actionError = error;
+      cardError(c);
+      updateCardControls(c);
+      c.invalidField?.focus();
+      return;
+    }
+    c.actionError = '';
+    cardError(c);
+    if (!c.dirty() || c.saving) return;
+    const module = c.module;
+    openConfirm({
+      title: 'Áp dụng thay đổi Wi-Fi?',
+      description: `Lưu cấu hình cho ${module.interface || module.id}? Bộ phát có thể tạm ngắt kết nối. Nếu đổi tên mạng hoặc mật khẩu, bạn cần kết nối lại bằng thông tin mới.`,
+      run: () => saveCard(c, '/api/v1/wifi/module', {
+        id: module.id,
+        enabled: c.enabled.checked,
+        ssid: c.ssid.value || module.ssid || '',
+        password: c.password.value,
+        channel: Number(c.channel.value) || Number(module.channel) || 0
+      }, renderWifi, 'Đã lưu cấu hình Wi-Fi.')
+    });
+  }
+
+  function submitBt(c) {
+    c.tried = true;
+    const error = validateBtCard(c);
+    if (error) {
+      c.actionError = error;
+      cardError(c);
+      updateCardControls(c);
+      c.name.focus();
+      return;
+    }
+    c.actionError = '';
+    cardError(c);
+    if (!c.dirty() || c.saving) return;
+    const module = c.module;
+    openConfirm({
+      title: 'Áp dụng thay đổi Bluetooth?',
+      description: `Lưu cấu hình cho ${module.hci || module.id}? Adapter có thể tạm ngắt trong giây lát.`,
+      run: () => saveCard(c, '/api/v1/bluetooth/module', {
+        id: module.id,
+        enabled: c.enabled.checked,
+        name: c.name.value,
+        discoverable: c.discoverable.checked,
+        pairable: c.pairable.checked
+      }, renderBluetooth, 'Đã lưu cấu hình Bluetooth.')
+    });
+  }
+
+  async function saveCard(c, url, body, render, successMessage) {
+    if (c.saving || !token || !c.module) return;
+    const mapKey = `${c.type}:${String(c.module.id)}`;
+    const controller = new AbortController();
+    c.saveController = controller;
+    c.saveKey = mapKey;
+    c.saving = true;
+    c.actionError = '';
+    cardError(c);
+    cardMessage(c, '');
+    updateCardControls(c);
+    pendingSaves.set(mapKey, controller);
+    const timeout = setTimeout(() => controller.abort(), 60000);
+    try {
+      const response = await fetch(url, {
+        method: 'PUT', redirect: 'error', signal: controller.signal,
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const data = await response.json().catch(() => null);
+      if (c.saveController !== controller) return;
+      if (response.status === 401) {
+        signOut(data?.error || 'Khóa quản trị không hợp lệ. Vui lòng đăng nhập lại.');
+        return;
+      }
+      c.saving = false;
+      c.saveController = null;
+      c.saveKey = '';
+      pendingSaves.delete(mapKey);
+      clearTimeout(timeout);
+      if (!response.ok || !data) {
+        c.actionError = data?.error || `Không thể lưu cấu hình (HTTP ${response.status}).`;
+        cardError(c);
+        updateCardControls(c);
+        return;
+      }
+      render(data, String(c.module.id), successMessage);
+    } catch {
+      if (c.saveController !== controller) return;
+      c.saving = false;
+      c.saveController = null;
+      c.saveKey = '';
+      pendingSaves.delete(mapKey);
+      clearTimeout(timeout);
+      c.actionError = 'Chưa xác nhận được kết quả. Hãy làm mới để kiểm tra trước khi lưu lại.';
+      cardError(c);
+      updateCardControls(c);
+    } finally {
+      clearTimeout(timeout);
+      if (pendingSaves.get(mapKey) === controller) pendingSaves.delete(mapKey);
+    }
+  }
+
+  function hasUnsaved() {
+    for (const c of wifiCards.values()) if (c.saving || (c.module && wifiDirty(c))) return true;
+    for (const c of btCards.values()) if (c.saving || (c.module && btDirty(c))) return true;
+    return false;
   }
 
   function signOut(message = '') {
     pending?.abort();
     pending = null;
+    confirmAction = null;
+    for (const c of [...wifiCards.values(), ...btCards.values()]) abortCard(c);
+    pendingSaves.clear();
     storeToken('');
-    network = null;
+    wifi = null;
+    bluetooth = null;
     $('confirm').close();
     $('key-dialog').close();
     $('update-dialog').close();
@@ -594,7 +1095,6 @@
     latest = null;
     $('install-update').hidden = true;
     $('release-info').textContent = '';
-    versions = [];
     $('versions').replaceChildren();
     $('versions-result').textContent = '';
     $('remove-error').textContent = '';
@@ -603,88 +1103,134 @@
     $('dashboard').hidden = true;
     $('signin').hidden = false;
     $('clients').replaceChildren();
-    $('radios').replaceChildren();
-    $('settings').reset();
+    $('client-table').hidden = true;
+    $('no-clients').hidden = true;
+    wifiCards.clear();
+    btCards.clear();
+    $('wifi-modules').replaceChildren();
+    $('bt-modules').replaceChildren();
+    $('no-wifi').hidden = true;
+    $('no-bt').hidden = true;
+    $('load-error').textContent = '';
+    $('wifi-error').textContent = '';
+    $('bt-error').textContent = '';
+    $('hostname').textContent = '';
+    $('ip').textContent = '';
+    $('bridge').textContent = '';
+    $('network-name').textContent = '';
+    $('total').textContent = '';
+    $('active').textContent = '';
+    $('wifi-count').textContent = '';
+    $('bt-count').textContent = '';
+    $('client-count').textContent = '';
+    $('updated').textContent = '';
+    setStatus($('broadcast'), '', '');
     key.value = '';
-    reveal(key, false);
-    reveal(password, false);
+    setReveal(key, false, 'khóa quản trị');
     $('login-error').textContent = message;
     $('copy-result').textContent = '';
-    saveMessage('');
-    setBusy(false, false);
+    setLoading(false);
     key.focus();
   }
 
-  function setBusy(busy, writing) {
-    saving = writing;
+  function setLoading(busy) {
     $('enter').disabled = key.disabled = busy;
     $('enter').querySelector('span').textContent = busy ? 'Đang kết nối…' : 'Đăng nhập';
-    $('refresh').disabled = busy;
-    $('open-key').disabled = busy;
-    $('refresh').querySelector('svg').classList.toggle('spinning', busy && !writing);
-    for (const control of [ssid, password, channel, $('undo'), $('logout')]) control.disabled = writing;
-    $('save').querySelector('span').textContent = writing ? 'Đang áp dụng…' : 'Lưu thay đổi';
-    if (network) validate();
+    for (const button of [$('refresh'), $('refresh-wifi'), $('refresh-bt'), $('open-key')]) button.disabled = busy;
+    $('refresh').querySelector('svg').classList.toggle('spinning', busy);
   }
 
-  async function request(auth, changes = null) {
-    const writing = changes !== null;
-    const signingIn = !network;
-    pending?.abort();
+  async function load(auth, signingIn = false) {
+    if (!auth) return;
+    if (signingIn && pending) {
+      const previous = pending;
+      pending = null;
+      previous.abort();
+    } else if (pending) return;
     const controller = new AbortController();
     pending = controller;
-    const timeout = setTimeout(() => controller.abort(), writing ? 60000 : 12000);
-    setBusy(true, writing);
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    setLoading(true);
     if (signingIn) $('login-error').textContent = '';
-    if (writing) saveMessage('');
     try {
-      const headers = {Authorization: `Bearer ${auth}`};
-      if (writing) headers['Content-Type'] = 'application/json';
-      const response = await fetch('/api/v1/wifi', {
-        method: writing ? 'PUT' : 'GET', headers, cache: 'no-store', redirect: 'error', signal: controller.signal,
-        body: writing ? JSON.stringify(changes) : undefined
-      });
-      const data = await response.json().catch(() => null);
+      const headers = { Authorization: `Bearer ${auth}` };
+      const fetchPart = async url => {
+        const response = await fetch(url, { headers, cache: 'no-store', redirect: 'error', signal: controller.signal });
+        const data = await response.json().catch(() => null);
+        return { response, data };
+      };
+      const [wifiResult, btResult] = await Promise.all([fetchPart('/api/v1/wifi'), fetchPart('/api/v1/bluetooth')]);
       if (pending !== controller) return;
-      if (response.status === 401) {
-        signOut(data?.error || 'Khóa quản trị không hợp lệ. Vui lòng đăng nhập lại.');
+      if (!signingIn && pendingSaves.size) return;
+      const unauthorized = [wifiResult, btResult].find(result => result.response.status === 401);
+      if (unauthorized) {
+        signOut(unauthorized.data?.error || 'Khóa quản trị không hợp lệ. Vui lòng đăng nhập lại.');
         return;
       }
-      if (!response.ok || !data) {
-        const message = data?.error || `Không thể xử lý yêu cầu (HTTP ${response.status}).`;
-        if (writing) saveMessage(message);
-        else $(signingIn ? 'login-error' : 'load-error').textContent = message;
-        return;
-      }
-      render(data, writing);
+      const wifiOk = wifiResult.response.ok && !!wifiResult.data;
+      const btOk = btResult.response.ok && !!btResult.data;
+      const wifiError = wifiOk ? '' : (wifiResult.data?.error || `Không thể đọc cấu hình Wi-Fi (HTTP ${wifiResult.response.status}).`);
+      const btError = btOk ? '' : (btResult.data?.error || `Không thể đọc cấu hình Bluetooth (HTTP ${btResult.response.status}).`);
+      if (wifiOk) { renderWifi(wifiResult.data); $('wifi-error').textContent = ''; }
+      if (btOk) { renderBluetooth(btResult.data); $('bt-error').textContent = ''; }
+      if (wifiOk || btOk) $('updated').textContent = `Cập nhật lúc ${new Date().toLocaleTimeString('vi-VN')}`;
       if (signingIn) {
+        if (!wifiOk && !btOk) {
+          $('login-error').textContent = wifiError || btError || 'Không thể đọc cấu hình OSWG.';
+          return;
+        }
         storeToken(auth);
         key.value = '';
-        reveal(key, false);
+        setReveal(key, false, 'khóa quản trị');
+        $('login-error').textContent = '';
+        $('wifi-error').textContent = wifiError;
+        $('bt-error').textContent = btError;
         $('signin').hidden = true;
         $('dashboard').hidden = false;
         software('status').finally(loadVersions);
+      } else {
+        $('wifi-error').textContent = wifiError;
+        $('bt-error').textContent = btError;
+        if (wifiOk || btOk) $('load-error').textContent = '';
       }
-      if (writing) saveMessage('Đã lưu cấu hình Wi-Fi. Hãy kết nối lại nếu cần.', true);
     } catch {
-      if (pending !== controller) return;
-      if (writing) saveMessage('Chưa xác nhận được kết quả. Hãy kết nối lại Wi-Fi và làm mới để kiểm tra trước khi lưu lại.');
-      else $(signingIn ? 'login-error' : 'load-error').textContent = 'Không thể kết nối với OSWG. Kiểm tra kết nối mạng rồi thử lại.';
+      if (pending !== controller) {
+        if (pending === null) setLoading(false);
+        return;
+      }
+      const message = controller.signal.aborted
+        ? 'Hết thời gian chờ phản hồi từ OSWG. Vui lòng thử lại.'
+        : 'Không thể kết nối với OSWG. Kiểm tra kết nối mạng rồi thử lại.';
+      if (signingIn) $('login-error').textContent = message;
+      else $('load-error').textContent = message;
     } finally {
       clearTimeout(timeout);
       if (pending === controller) {
         pending = null;
-        setBusy(false, false);
+        setLoading(false);
       }
     }
+  }
+
+  function manualRefresh() {
+    if (pending || pendingSaves.size || !token) return;
+    load(token);
   }
 
   $('login').addEventListener('submit', event => {
     event.preventDefault();
     if (!key.value.trim()) $('login-error').textContent = 'Vui lòng nhập khóa quản trị.';
-    else request(key.value.trim());
+    else load(key.value.trim(), true);
   });
   $('logout').addEventListener('click', () => signOut());
+  $('refresh').addEventListener('click', manualRefresh);
+  $('refresh-wifi').addEventListener('click', manualRefresh);
+  $('refresh-bt').addEventListener('click', manualRefresh);
+  $('confirm').addEventListener('close', () => {
+    const action = confirmAction;
+    confirmAction = null;
+    if ($('confirm').returnValue === 'apply' && action) action();
+  });
   const keyDialog = $('key-dialog');
   $('open-key').onclick = () => keyDialog.showModal();
   $('cancel-key').onclick = () => keyDialog.close();
@@ -727,26 +1273,6 @@
       for (const item of event.target.elements) item.disabled = false;
     }
   };
-  $('refresh').addEventListener('click', () => request(token));
-  $('undo').addEventListener('click', () => { syncForm(false); saveMessage(''); });
-  $('settings').addEventListener('input', event => {
-    saveMessage('');
-    if (event.target === channel) syncForm(true);
-    else validate();
-  });
-  $('settings').addEventListener('submit', event => {
-    event.preventDefault();
-    validate();
-    if ($('save').disabled || !$('settings').reportValidity()) return;
-    $('confirm').returnValue = 'cancel';
-    $('confirm').showModal();
-  });
-  $('confirm').addEventListener('close', () => {
-    if ($('confirm').returnValue !== 'apply' || !network || $('save').disabled) return;
-    const changes = {ssid: ssid.value, channel: Number(channel.value)};
-    if (password.value) changes.password = password.value;
-    request(token, changes);
-  });
   let updateTimer, latest;
   const info = $('release-info'), check = $('check-update'), install = $('install-update');
   const updateDialog = $('update-dialog');
@@ -910,8 +1436,8 @@
   }
   check.onclick = () => software('check');
   install.onclick = () => {
-    if (dirty() || saving) {
-      info.textContent = 'Hãy lưu hoặc hoàn tác thay đổi Wi-Fi trước khi cập nhật.';
+    if (hasUnsaved() || pending || pendingSaves.size) {
+      info.textContent = 'Hãy lưu thay đổi Wi-Fi hoặc Bluetooth trước khi cập nhật.';
       return;
     }
     $('update-description').textContent = `Cài OSWG v${latest} từ GitHub? Trang quản lý sẽ tạm ngắt khi dịch vụ khởi động lại. Cấu hình Wi-Fi được giữ nguyên.`;
@@ -923,12 +1449,13 @@
     software('install');
   };
   function refresh() {
-    if (network && !pending && !document.hidden && !keyDialog.open && !$('confirm').open && !removeDialog.open && document.activeElement !== channel) request(token);
+    if (!token || pending || (!wifi && !bluetooth) || document.hidden || keyDialog.open || $('confirm').open || removeDialog.open || updateDialog.open || pendingSaves.size) return;
+    load(token);
   }
   setInterval(refresh, 15000);
   document.addEventListener('visibilitychange', refresh);
   try { token = sessionStorage.getItem(storageKey) || ''; } catch { /* Use manual sign-in. */ }
-  if (token) request(token);
+  if (token) load(token, true);
 </script>
 </body>
 </html>

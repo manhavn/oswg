@@ -1,0 +1,1 @@
+ACTION=="add", SUBSYSTEM=="bluetooth", TAG+="systemd", ENV{SYSTEMD_WANTS}+="oswg-bt.service"

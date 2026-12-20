@@ -1,0 +1,23 @@
+[Unit]
+Description=OSWG Bluetooth management transaction
+
+[Service]
+ExecSearchPath=/usr/local/share/mise/shims:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=MISE_STATE_DIR=/tmp/mise-state MISE_OFFLINE=1 MISE_NOT_FOUND_AUTO_INSTALL=0 MISE_NOT_FOUND_SYSTEM_FALLBACK=0
+ExecStart=oswg bluetooth manage
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=90s
+RuntimeDirectory=oswg-bt
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+UMask=0077
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/etc/oswg /run/oswg-bt
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6

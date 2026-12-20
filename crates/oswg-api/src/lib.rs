@@ -37,14 +37,23 @@ pub async fn serve(host: &str, port: u16) -> anyhow::Result<()> {
         )
         .route("/api/v1/admin/key", axum::routing::put(manage::rotate))
         .route("/api/v1/diagnostics", get(diag))
-        .route("/api/v1/wifi", get(manage::status).put(manage::apply))
+        .route("/api/v1/wifi", get(manage::wifi_status))
+        .route(
+            "/api/v1/wifi/module",
+            axum::routing::put(manage::wifi_update),
+        )
+        .route("/api/v1/bluetooth", get(manage::bluetooth_status))
+        .route(
+            "/api/v1/bluetooth/module",
+            axum::routing::put(manage::bluetooth_update),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             manage::authorize,
         ))
         .route("/", get(index))
         .route("/api/v1/health", get(health))
-        .layer(DefaultBodyLimit::max(2048))
+        .layer(DefaultBodyLimit::max(16384))
         .layer(middleware::from_fn(manage::secure_response))
         .with_state(state);
     let addr = format!("{}:{}", host, port);

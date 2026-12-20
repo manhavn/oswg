@@ -1,10 +1,11 @@
 mod manage;
-mod radio;
+mod profiles;
+pub(crate) mod radio;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Result, ensure};
 use clap::Subcommand;
 use oswg_core::Config;
-use radio::{Assignment, Band, Radio};
+use radio::Radio;
 use std::{
     collections::BTreeMap,
     fs,
@@ -15,13 +16,12 @@ use std::{
 };
 
 const RUNTIME: &str = "/run/oswg-wifi";
-const PRIMARY: &str = "/etc/hostapd/hostapd.conf";
 
 #[derive(Subcommand)]
 pub(super) enum Action {
     /// List wireless devices and allowed AP frequencies by band.
     Status,
-    /// Synchronize auxiliary hostapd instances with the available radios (root).
+    /// Synchronize per-module Wi-Fi profiles and hostapd instances (root).
     Reconcile,
     /// Read a single Wi-Fi management request from standard input (root).
     Manage,
@@ -38,7 +38,7 @@ pub(super) fn run(action: Action) -> Result<()> {
         Action::Reconcile => {
             super::require_root()?;
             let _lock = runtime_lock()?;
-            reconcile(&Config::load()?)
+            manage::reconcile_entry(&Config::load()?)
         }
         Action::Manage => {
             super::require_root()?;
@@ -47,7 +47,7 @@ pub(super) fn run(action: Action) -> Result<()> {
     }
 }
 
-fn runtime_lock() -> Result<fs::File> {
+pub(super) fn runtime_lock() -> Result<fs::File> {
     fs::DirBuilder::new()
         .mode(0o700)
         .recursive(true)
@@ -57,73 +57,17 @@ fn runtime_lock() -> Result<fs::File> {
     Ok(dir)
 }
 
-fn setting<'a>(conf: &'a str, key: &str) -> Option<&'a str> {
+pub(super) fn setting<'a>(conf: &'a str, key: &str) -> Option<&'a str> {
     conf.lines()
         .filter_map(|l| l.split_once('='))
         .find_map(|(k, v)| (k == key).then_some(v))
 }
 
-fn primary_band(conf: &str, cfg: &Config) -> Result<Band> {
-    ensure!(
-        setting(conf, "interface") == Some(&cfg.wifi.interface)
-            && setting(conf, "bridge") == Some(&cfg.network.bridge),
-        "primary interface or bridge mismatch"
-    );
-    ensure!(
-        setting(conf, "ssid").is_some_and(|s| !s.is_empty())
-            && setting(conf, "country_code") == Some(&cfg.wifi.country)
-            && setting(conf, "bss").is_none()
-            && setting(conf, "wpa") == Some("2")
-            && setting(conf, "wpa_key_mgmt") == Some("WPA-PSK")
-            && setting(conf, "rsn_pairwise") == Some("CCMP")
-            && (setting(conf, "wpa_passphrase").is_some() || setting(conf, "wpa_psk").is_some()),
-        "expected a single WPA2-PSK/CCMP AP with the configured country code"
-    );
-    match setting(conf, "hw_mode") {
-        Some("g") => Ok(Band::Two),
-        Some("a") => Ok(Band::Five),
-        _ => bail!("unsupported primary hw_mode"),
-    }
-}
-
-fn render(primary: &str, ap: &Assignment) -> String {
-    let mut out = format!(
-        "# mac={}\ninterface={}\nhw_mode={}\nchannel={}\n",
-        ap.radio.mac,
-        ap.radio.iface,
-        ap.band.mode(),
-        ap.channel
-    );
-    for line in primary.lines() {
-        // Copy security policy as a whole. Never print the resulting config.
-        if let Some((key, _)) = line.split_once('=')
-            && !matches!(
-                key,
-                "interface"
-                    | "hw_mode"
-                    | "channel"
-                    | "bssid"
-                    | "ht_capab"
-                    | "op_class"
-                    | "ieee80211ac"
-                    | "ieee80211ax"
-            )
-            && !key.starts_with("vht_")
-            && !key.starts_with("he_")
-        {
-            out.push_str(line);
-            out.push('\n');
-        }
-    }
-    out
-}
-
-fn unit(iface: &str) -> String {
+pub(super) fn unit(iface: &str) -> String {
     format!("oswg-radio@{iface}.service")
 }
 
-fn systemctl(action: &str, service: &str) -> Result<bool> {
-    // The management helper's stdin/stdout may be a client socket.
+pub(super) fn systemctl(action: &str, service: &str) -> Result<bool> {
     let status = Command::new("systemctl")
         .args(["--quiet", action, service])
         .stdin(Stdio::null())
@@ -137,9 +81,9 @@ fn systemctl(action: &str, service: &str) -> Result<bool> {
     Ok(status.success())
 }
 
-type AuxConfigs = BTreeMap<String, String>;
+pub(super) type AuxConfigs = BTreeMap<String, String>;
 
-fn existing() -> Result<AuxConfigs> {
+pub(super) fn existing() -> Result<AuxConfigs> {
     let mut files = BTreeMap::new();
     for file in fs::read_dir(RUNTIME)? {
         let path = file?.path();
@@ -155,32 +99,7 @@ fn existing() -> Result<AuxConfigs> {
     Ok(files)
 }
 
-fn plan(cfg: &Config, primary: &str, radios: &[Radio], current: &AuxConfigs) -> Result<AuxConfigs> {
-    let band = primary_band(primary, cfg)?;
-    let mut managed = BTreeMap::new();
-    for r in radios {
-        if let Some(conf) = current.get(&r.iface)
-            && setting(conf, "# mac") == Some(&r.mac)
-            && (r.idle || systemctl("is-active", &unit(&r.iface))?)
-        {
-            managed.insert(&r.iface, conf);
-        }
-    }
-    let owned = |r: &Radio| {
-        let conf = managed.get(&r.iface)?;
-        match setting(conf, "hw_mode")? {
-            "a" => Some(Band::Five),
-            "g" => Some(Band::Two),
-            _ => None,
-        }
-    };
-    Ok(radio::select(radios, &cfg.wifi.interface, band, owned)
-        .into_iter()
-        .map(|ap| (ap.radio.iface.clone(), render(primary, &ap)))
-        .collect())
-}
-
-fn bridge_ready(cfg: &Config) -> bool {
+pub(super) fn bridge_ready(cfg: &Config) -> bool {
     cfg.network.mode == "bridge"
         && radio::safe_name(&cfg.network.bridge)
         && Path::new("/sys/class/net")
@@ -189,20 +108,13 @@ fn bridge_ready(cfg: &Config) -> bool {
             .is_dir()
 }
 
-fn reconcile(cfg: &Config) -> Result<()> {
-    let current = existing()?;
-    let desired = if cfg.wifi.enabled && bridge_ready(cfg) {
-        let primary = fs::read_to_string(PRIMARY).context(PRIMARY)?;
-        plan(cfg, &primary, &radio::discover()?, &current)?
-    } else {
-        AuxConfigs::new()
-    };
-    Changes::default().sync_aux(&current, &desired)
-}
-
-fn install(path: &Path, content: Option<&str>, mode: u32) -> Result<()> {
+pub(super) fn install(path: &Path, content: Option<&str>, mode: u32) -> Result<()> {
     let Some(content) = content else {
-        return Ok(fs::remove_file(path)?);
+        return match fs::remove_file(path) {
+            Ok(()) => Ok(()),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(err) => Err(err.into()),
+        };
     };
     let tmp = path.with_extension(format!("tmp.{}", std::process::id()));
     let mut file = fs::OpenOptions::new()
@@ -222,37 +134,35 @@ fn install(path: &Path, content: Option<&str>, mode: u32) -> Result<()> {
     Ok(result?)
 }
 
-// Keep previous contents in memory only. Record successful writes and attempted
-// service transitions separately: even a failed restart can stop a working AP.
 #[derive(Default)]
-struct Changes<'a> {
-    files: Vec<(PathBuf, Option<&'a str>, u32)>,
+pub(super) struct Changes {
+    files: Vec<(PathBuf, Option<String>, u32)>,
     services: Vec<(String, bool)>,
 }
 
-impl<'a> Changes<'a> {
-    fn write(
+impl Changes {
+    pub(super) fn write(
         &mut self,
         path: PathBuf,
-        before: Option<&'a str>,
+        before: Option<&str>,
         after: Option<&str>,
         mode: u32,
     ) -> Result<()> {
         if before != after {
             install(&path, after, mode)?;
-            self.files.push((path, before, mode));
+            self.files.push((path, before.map(str::to_owned), mode));
         }
         Ok(())
     }
 
-    fn service(&mut self, name: String, action: &str) -> Result<()> {
+    pub(super) fn service(&mut self, name: String, action: &str) -> Result<()> {
         let active = systemctl("is-active", &name)?;
         let result = systemctl(action, &name);
         self.services.push((name, active));
         result.map(|_| ())
     }
 
-    fn sync_aux(&mut self, current: &'a AuxConfigs, desired: &AuxConfigs) -> Result<()> {
+    pub(super) fn sync_aux(&mut self, current: &AuxConfigs, desired: &AuxConfigs) -> Result<()> {
         let path = |iface: &str| Path::new(RUNTIME).join(format!("{iface}.conf"));
         for (iface, conf) in current {
             if !desired.contains_key(iface) {
@@ -272,12 +182,12 @@ impl<'a> Changes<'a> {
         Ok(())
     }
 
-    fn rollback(self) -> bool {
+    pub(super) fn rollback(self) -> bool {
         let mut ok = true;
         for (path, content, mode) in self.files.into_iter().rev() {
-            ok &= install(&path, content, mode).is_ok();
+            ok &= install(&path, content.as_deref(), mode).is_ok();
         }
-        for (name, active) in self.services {
+        for (name, active) in self.services.into_iter().rev() {
             ok &= systemctl(if active { "restart" } else { "stop" }, &name).is_ok();
         }
         ok
@@ -317,44 +227,5 @@ mod tests {
         assert_eq!(fs::read_to_string(&gateway).unwrap(), "before");
         assert!(!aux.exists());
         fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn auxiliary_ap_keeps_security_and_bridge_but_not_primary_radio_settings() {
-        let cfg = Config::default();
-        let primary = "interface=wlan0\nbridge=br0\nssid=Test LAN\ncountry_code=VN\nhw_mode=g\nchannel=1\nwpa=2\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\nwpa_passphrase=test-only=pass\nbssid=02:00:00:00:00:01\n";
-        assert_eq!(primary_band(primary, &cfg).unwrap(), Band::Two);
-        assert!(primary_band(&primary.replace("wpa=2", "wpa=0"), &cfg).is_err());
-        assert!(primary_band(&primary.replace("br0", "docker0"), &cfg).is_err());
-        let radio = Radio {
-            iface: "wlan1".into(),
-            mac: "02:00:00:00:00:02".into(),
-            phy: "phy1".into(),
-            idle: true,
-            channels: Default::default(),
-        };
-        let result = render(
-            primary,
-            &Assignment {
-                radio: &radio,
-                band: Band::Five,
-                channel: 36,
-            },
-        );
-        for key in [
-            "bridge",
-            "ssid",
-            "wpa_passphrase",
-            "wpa_key_mgmt",
-            "rsn_pairwise",
-            "country_code",
-        ] {
-            assert_eq!(setting(&result, key), setting(primary, key));
-        }
-        assert_eq!(setting(&result, "bssid"), None);
-        assert_eq!(setting(&result, "interface"), Some("wlan1"));
-        assert_eq!(setting(&result, "channel"), Some("36"));
-        assert_eq!(setting(&result, "hw_mode"), Some("a"));
-        assert!(!result.lines().any(|line| line == "channel=1"));
     }
 }

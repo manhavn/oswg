@@ -1,0 +1,10 @@
+[Unit]
+Description=OSWG Bluetooth discovery at boot and after hotplug
+
+[Timer]
+OnBootSec=15s
+OnUnitInactiveSec=30s
+AccuracySec=2s
+
+[Install]
+WantedBy=timers.target

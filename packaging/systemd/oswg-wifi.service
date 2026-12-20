@@ -1,6 +1,6 @@
 [Unit]
 Description=OSWG auxiliary Wi-Fi access point discovery
-After=network.target systemd-networkd.service hostapd.service
+After=network.target systemd-networkd.service
 ConditionPathExists=/etc/oswg/gateway.toml
 
 [Service]
@@ -14,5 +14,6 @@ RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=yes
 NoNewPrivileges=yes
 ProtectSystem=strict
+ReadWritePaths=/run/oswg-wifi /etc/oswg
 ProtectHome=yes
 PrivateTmp=yes

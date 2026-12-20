@@ -2,7 +2,7 @@
 
 Rust-first Linux network appliance for Orange Pi and other Linux SBCs.
 
-OSWG includes an authenticated Wi-Fi dashboard, CLI diagnostics, and an optional systemd helper for hot-plug Wi-Fi radios. Initial bridge migration and OTA installation are not automated.
+OSWG includes an authenticated Wi-Fi and Bluetooth dashboard, CLI diagnostics, and systemd helpers for independent Wi-Fi and Bluetooth modules, including hot-plug reconciliation. Initial bridge migration and OTA installation are not automated.
 
 ## Current target
 
@@ -40,6 +40,8 @@ Override with `OSWG_CONFIG=/path/to/gateway.toml`.
 oswg version
 oswg info
 oswg doctor
+oswg wifi status
+oswg bluetooth status
 oswg serve --host 127.0.0.1 --port 8080
 oswg config show
 oswg service install --mode auto
@@ -57,43 +59,49 @@ For systemd (250+), use a **system install**, not a shim under a personal home d
 
 ```toml
 [tools]
-"github:manhavn/oswg" = "0.1.4"
+"github:manhavn/oswg" = "0.2.0"
 ```
 
 ```sh
-mise install --system github:manhavn/oswg@0.1.4
+mise install --system github:manhavn/oswg@0.2.0
 mise reshim --system
 sudo /usr/local/share/mise/shims/oswg service install --mode auto
 ```
 
-`auto` uses systemd's `ExecSearchPath` to prefer `/usr/local/share/mise/shims/oswg` over `/usr/local/bin/oswg` at startup. The Wi-Fi helper units use the same search order. A missing shim falls back to the standalone install; a broken or unconfigured shim fails rather than downloading tools at boot. `--mode mise` requires the system shim. `--mode standalone` pins the web service to the current executable. Reinstall existing units to pick up the new search order. User shims are not trusted for root services and are hidden by `ProtectHome`.
+`auto` uses systemd's `ExecSearchPath` to prefer `/usr/local/share/mise/shims/oswg` over `/usr/local/bin/oswg` at startup. The Wi-Fi and Bluetooth helper units use the same search order. A missing shim falls back to the standalone install; a broken or unconfigured shim fails rather than downloading tools at boot. `--mode mise` requires the system shim. `--mode standalone` pins the web service to the current executable. Reinstall existing units to pick up the new search order. User shims are not trusted for root services and are hidden by `ProtectHome`.
 
-## Plug & play Wi-Fi (Linux, systemd)
+## Multi-module Wi-Fi and Bluetooth (Linux, systemd)
 
-`oswg wifi status` reports each Wi-Fi interface, chipset ID, driver, AP support and usable channels. A kernel driver and firmware must already expose a wireless interface. The helper does not install drivers.
+A kernel driver and firmware must already expose each wireless interface. The helpers do not install drivers or firmware. `oswg wifi status` reports each physical Wi-Fi radio, chipset ID, driver, AP support and usable 2.4/5 GHz channels. `oswg bluetooth status` reports each BlueZ adapter.
 
-Start with a working WPA2-PSK/CCMP `hostapd.service` on the primary adapter, using `/etc/hostapd/hostapd.conf` (root-only, single SSID, `wpa_passphrase` or `wpa_psk`, country code, bridge). Set `[wifi] enabled = true`, `interface` to the primary name and `[network] mode = "bridge"` with the same bridge in `/etc/oswg/gateway.toml`. Keep the primary service bound to its device for unplug/replug. Leave spare radios unmanaged and down; enabling this feature authorizes OSWG to bridge idle Wi-Fi adapters to the LAN.
+Set `[network] mode = "bridge"` with the Ethernet bridge, `[wifi] enabled = true`, and `country` in `/etc/oswg/gateway.toml`. The legacy `interface` and `ssid` fields are only used to migrate the old `/etc/hostapd/hostapd.conf` configuration and to seed default SSIDs. Each detected module gets its own persistent profile:
+
+- `/etc/oswg/wifi-profiles.toml` (root-only, `0600`): interface, MAC, hardware, enabled state, SSID, password and channel per Wi-Fi module. Profiles are keyed by the module MAC, so interface renames preserve them.
+- `/etc/oswg/bluetooth-profiles.toml` (root-only, `0600`): HCI name, address, hardware, enabled state, display name, discoverable and pairable flags per Bluetooth adapter. Profiles are keyed by adapter address.
+
+On boot and after a module is plugged in, OSWG scans and reconciles the saved profiles: an enabled profile is restored and started, a disabled profile remains disabled, and an unknown module gets a new enabled profile with unique defaults. Wi-Fi modules operate independently, including concurrent 2.4 GHz and 5 GHz APs where the hardware supports it. Each enabled module runs its own `oswg-radio@<interface>.service` hostapd instance with `/run/oswg-wifi/<interface>.conf`; the old distribution `hostapd.service` and `/etc/hostapd/hostapd.conf` are no longer used after migration. Channel selection skips disabled, no-IR and DFS channels. Bluetooth is applied per controller through BlueZ D-Bus properties; the configured display name is applied as the adapter alias.
 
 From the extracted archive (or the system mise installation directory), with the system shim or `/usr/local/bin/oswg` installed, run as root:
 
 ```sh
 install -m 0644 packaging/systemd/oswg-{wifi.service,wifi.timer,radio@.service} /etc/systemd/system/
-install -m 0644 packaging/udev/80-oswg-wifi.rules /etc/udev/rules.d/
 systemctl daemon-reload
 udevadm control --reload-rules
 systemctl enable --now oswg-wifi.timer
 systemctl start oswg-wifi.service
 ```
 
-OSWG reserves the primary radio for its existing service, prefers a separate 5 GHz AP, and fills a missing 2.4 GHz band when possible. It uses one channel per physical radio, skipping disabled, no-IR and DFS channels. Each extra AP runs as `oswg-radio@<interface>.service` with the primary SSID and credentials. Unplugging it does not restart the primary AP. Device events trigger discovery; the timer also handles delayed driver readiness and changed credentials. Check `journalctl -u oswg-wifi.service` and `hostapd_cli -i <interface> status`. Set `[wifi] enabled = false` and start `oswg-wifi.service` to stop auxiliary APs; manage the primary with `hostapd.service`.
+Use `sudo sh packaging/web/install.sh` for the complete installation, including Bluetooth units (`oswg-bt.socket`, `oswg-bt@.service`, `oswg-bt.service`, `oswg-bt.timer`), udev rules (`80-oswg-wifi.rules`, `81-oswg-bluetooth.rules`, `81-oswg-aic8800dc.rules`), management sockets and the web service. The installer disables and removes legacy `hostapd.service` wants links and the old OSWG hostapd drop-in.
 
-## Wi-Fi web management
+Check reconciliation with `journalctl -u oswg-wifi.service -u oswg-bt.service`, `hostapd_cli -s /run/oswg-wifi -p /run/oswg-wifi -i <interface> status`, and `oswg wifi status` / `oswg bluetooth status`. Set `[wifi] enabled = false` and start `oswg-wifi.service` to stop all managed Wi-Fi APs; profiles are retained. Disabling a Bluetooth profile through the dashboard or `oswg bluetooth manage` powers down that adapter while keeping its saved settings.
 
-On a configured bridge with the primary AP and plug & play installed as above, run `sudo sh packaging/web/install.sh`. This installs the management socket, starts the web service under the `oswg` account and generates a separate admin key on first install. The key is not the Wi-Fi password.
+## Wi-Fi and Bluetooth web management
+
+On a configured bridge, run `sudo sh packaging/web/install.sh`. This installs the management and Bluetooth sockets, starts the web service under the `oswg` account and generates a separate admin key on first install. The key is not the Wi-Fi password.
 
 Use an SSH tunnel (`ssh -N -L 18080:127.0.0.1:8080 root@192.168.110.4`) and open http://127.0.0.1:18080. Retrieve the key with `ssh root@192.168.110.4 'cat /etc/oswg/admin.token'`. For LAN access use a TLS reverse proxy restricted to your management subnet and verify its certificate before entering the key. Never forward the HTTP listener directly to the LAN.
 
-The dashboard shows live AP and station status. Saving a changed SSID, channel or password briefly interrupts Wi-Fi; leave the password empty to keep it. If you change the network name or password, reconnect with the new settings. Keep Ethernet access available. Use **Đổi khóa** to change the admin key (8–64 printable ASCII characters, no spaces). All sessions must sign in again. This does not restart Wi-Fi.
+The dashboard shows one card per Wi-Fi module (SSID, channel, password, enabled state and live AP/station status) and one card per Bluetooth module (enabled, display name, discoverable, pairable and powered state). Saving a changed Wi-Fi SSID, channel or password briefly interrupts that module; leave the password empty to keep it. If you change an SSID or password, reconnect clients with the new settings. Keep Ethernet access available. Use **Đổi khóa** to change the admin key (8–64 printable ASCII characters, no spaces). All sessions must sign in again. This does not restart Wi-Fi or Bluetooth.
 
 ## Web updates
 
@@ -132,11 +140,11 @@ rustup target add aarch64-unknown-linux-gnu
 # or: mise run build-arm64
 ```
 
-To package just one target, run `./scripts/package-release.sh 0.1.4 aarch64-unknown-linux-gnu` after building it. The separate `release.sh` command publishes a **single** archive via `gh`; do not run it for manual multi-platform uploads.
+To package just one target, run `./scripts/package-release.sh 0.2.0 aarch64-unknown-linux-gnu` after building it. The separate `release.sh` command publishes a **single** archive via `gh`; do not run it for manual multi-platform uploads.
 
 ## Security and networking notes
 
-- Keep the HTTP listener on `127.0.0.1`. API requests other than health require a bearer key. No endpoint accepts shell commands.
+- Keep the HTTP listener on `127.0.0.1`. API requests other than health require a bearer key. No endpoint accepts shell commands. Wi-Fi and Bluetooth credentials live in root-only profile files (`0600`); runtime hostapd configs are also root-only.
 - The helper never migrates Ethernet. Moving SSH from `eth0` to a bridge requires a separate migration with timed rollback.
 - In AP bridge mode, the upstream router should provide DHCP. Do not run a second DHCP server on OSWG.
 - Wi-Fi four-address/WDS bridging support depends on the actual chipset, driver, and client compatibility. Hardware must be identified before implementing the production bridge path.
@@ -147,10 +155,10 @@ To package just one target, run `./scripts/package-release.sh 0.1.4 aarch64-unkn
 ```text
 crates/oswg-core  shared configuration and diagnostics
 crates/oswg-api   Axum HTTP API and embedded CMS
-crates/oswg-cli   CLI and service installer
+crates/oswg-cli   CLI and service installer, Wi-Fi/Bluetooth reconcilers
 web/              static dashboard source
 configs/          default configuration
-packaging/        systemd unit template
+packaging/        systemd units, udev rules and web installer
 scripts/          local build and release scripts
 ```
 

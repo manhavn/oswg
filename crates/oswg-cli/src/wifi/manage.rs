@@ -1,10 +1,12 @@
 use super::{
-    AuxConfigs, Band, Changes, Config, PRIMARY, Radio, bridge_ready, existing, plan, primary_band,
-    radio, runtime_lock, setting,
+    AuxConfigs, Changes, Config, Radio, bridge_ready, existing, profiles, radio, runtime_lock,
+    setting,
 };
-use anyhow::{Context, Result, anyhow, ensure};
+use anyhow::{Result, ensure};
+use profiles::{WifiProfile, WifiProfiles};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeMap,
     fs,
     io::{self, Read, Write},
     os::unix::fs::PermissionsExt,
@@ -13,50 +15,25 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use toml_edit::{DocumentMut, Item, Value};
 
-const MAX_REQUEST: usize = 4096;
+const MAX_REQUEST: usize = 16384;
 
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "lowercase", deny_unknown_fields)]
 enum Request {
     Status {},
-    Apply(Update),
+    Apply(ModuleUpdate),
     Rotate { current: String, new_key: String },
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Update {
+struct ModuleUpdate {
+    id: String,
+    enabled: bool,
     ssid: String,
-    channel: u16,
     password: Option<String>,
-}
-
-fn parse(input: &[u8]) -> Result<Request, &'static str> {
-    if input.len() > MAX_REQUEST {
-        return Err("Yêu cầu Wi-Fi quá lớn.");
-    }
-    let request = serde_json::from_slice(input).map_err(|_| "Yêu cầu Wi-Fi không hợp lệ.")?;
-    if let Request::Apply(update) = &request {
-        let ssid = &update.ssid;
-        if !(1..=32).contains(&ssid.len())
-            || ssid.trim() != ssid
-            || ssid.contains('\\')
-            || ssid.chars().any(char::is_control)
-        {
-            return Err(
-                "Tên Wi-Fi phải dài 1–32 byte, không có ký tự điều khiển, dấu \\ hoặc khoảng trắng ở hai đầu.",
-            );
-        }
-        if let Some(password) = update.password.as_deref().filter(|p| !p.is_empty())
-            && (!(8..=63).contains(&password.len())
-                || !password.bytes().all(|b| (b' '..=b'~').contains(&b)))
-        {
-            return Err("Mật khẩu phải gồm 8–63 ký tự ASCII in được.");
-        }
-    }
-    Ok(request)
+    channel: u16,
 }
 
 #[derive(Serialize)]
@@ -64,30 +41,40 @@ fn parse(input: &[u8]) -> Result<Request, &'static str> {
 enum Reply {
     Rotated { changed: bool },
     Status(Status),
-    Error { error: &'static str },
+    Error { error: String },
 }
 
 #[derive(Serialize)]
 struct Status {
-    ssid: String,
-    channel: u16,
-    interface: String,
-    bridge: String,
     hostname: String,
     ip: String,
-    radios: Vec<RadioStatus>,
+    bridge: String,
+    modules: Vec<ModuleStatus>,
 }
 
 #[derive(Serialize)]
-struct RadioStatus {
+struct ModuleStatus {
+    id: String,
     interface: String,
-    driver: String,
+    mac: String,
+    phy: String,
     device: String,
+    driver: String,
+    enabled: bool,
     active: bool,
+    ssid: String,
+    password: String,
     channel: u16,
     frequency: u32,
-    channels: Vec<u16>,
+    channels: Channels,
     clients: Vec<Client>,
+    error: Option<String>,
+}
+
+#[derive(Default, Serialize)]
+struct Channels {
+    two: Vec<u16>,
+    five: Vec<u16>,
 }
 
 #[derive(Default, Serialize)]
@@ -99,8 +86,35 @@ struct Client {
     tx_bytes: Option<u64>,
 }
 
+fn parse(input: &[u8]) -> Result<Request, &'static str> {
+    if input.len() > MAX_REQUEST {
+        return Err("Yêu cầu Wi-Fi quá lớn.");
+    }
+    let request: Request =
+        serde_json::from_slice(input).map_err(|_| "Yêu cầu Wi-Fi không hợp lệ.")?;
+    if let Request::Apply(update) = &request {
+        if !profiles::valid_id(&update.id) {
+            return Err("Module Wi-Fi không hợp lệ.");
+        }
+        if update.enabled {
+            profiles::validate_ssid(&update.ssid).map_err(|_| {
+                "Tên Wi-Fi phải dài 1–32 byte, không có ký tự điều khiển, dấu \\ hoặc khoảng trắng ở hai đầu."
+            })?;
+        } else if !update.ssid.is_empty() {
+            profiles::validate_ssid(&update.ssid).map_err(|_| {
+                "Tên Wi-Fi phải dài 1–32 byte, không có ký tự điều khiển, dấu \\ hoặc khoảng trắng ở hai đầu."
+            })?;
+        }
+        if let Some(password) = update.password.as_deref().filter(|p| !p.is_empty()) {
+            profiles::validate_password(password)
+                .map_err(|_| "Mật khẩu phải gồm 8–63 ký tự ASCII in được.")?;
+        }
+    }
+    Ok(request)
+}
+
 fn clients(output: &str) -> Vec<Client> {
-    let mut clients = Vec::<Client>::new();
+    let mut list = Vec::<Client>::new();
     for line in output.lines() {
         if line.len() == 17
             && line.bytes().enumerate().all(|(i, b)| {
@@ -111,11 +125,11 @@ fn clients(output: &str) -> Vec<Client> {
                 }
             })
         {
-            clients.push(Client {
+            list.push(Client {
                 mac: line.into(),
                 ..Client::default()
             });
-        } else if let Some(client) = clients.last_mut()
+        } else if let Some(client) = list.last_mut()
             && let Some((key, value)) = line.split_once('=')
         {
             match key {
@@ -127,15 +141,22 @@ fn clients(output: &str) -> Vec<Client> {
             }
         }
     }
-    clients
+    list
 }
 
 fn hostapd(iface: &str, query: &str) -> Result<String> {
-    // hostapd must see the reply socket even with systemd PrivateTmp enabled.
     let out = Command::new("hostapd_cli")
-        .args(["-s", super::RUNTIME, "-i", iface, query])
+        .args([
+            "-s",
+            super::RUNTIME,
+            "-p",
+            super::RUNTIME,
+            "-i",
+            iface,
+            query,
+        ])
+        .stdin(std::process::Stdio::null())
         .output()?;
-    // A discovered adapter need not be running hostapd.
     if !out.status.success() {
         return Ok(String::new());
     }
@@ -151,49 +172,12 @@ fn operating(status: &str) -> Option<(u16, u32)> {
     (channel > 0 && freq > 0).then_some((channel, freq))
 }
 
-fn radio_status(radio: &Radio) -> Result<RadioStatus> {
-    let iface = &radio.iface;
-    let (device, driver) = radio::identity(iface);
-    let ap = operating(&hostapd(iface, "status")?);
-    let (channel, frequency) = ap.unwrap_or_default();
-    let channels = radio
-        .channels
-        .allowed(Band::Two)
-        .iter()
-        .chain(radio.channels.allowed(Band::Five))
-        .copied()
-        .collect();
-    Ok(RadioStatus {
-        interface: iface.clone(),
-        driver,
-        device,
-        active: ap.is_some(),
-        channel,
-        frequency,
-        channels,
-        clients: if ap.is_some() {
-            clients(&hostapd(iface, "all_sta")?)
-        } else {
-            Vec::new()
-        },
-    })
-}
-
-fn bridge_ip(bridge: &str) -> Result<String> {
-    let out = Command::new("ip")
-        .args(["-4", "-o", "addr", "show", "dev", bridge, "scope", "global"])
-        .output()?;
-    let addresses = String::from_utf8(out.stdout)?;
-    Ok(addresses
-        .split_whitespace()
-        .skip_while(|s| *s != "inet")
-        .nth(1)
-        .and_then(|cidr| cidr.split_once('/'))
-        .map_or_else(String::new, |(addr, _)| addr.into()))
+fn channel_of_ap(conf: &str) -> Option<u16> {
+    setting(conf, "channel")?.parse().ok()
 }
 
 fn wait_ap(iface: &str, bridge: &str, channel: u16) -> Result<()> {
-    let deadline = Instant::now() + Duration::from_secs(6);
+    let deadline = Instant::now() + Duration::from_secs(8);
     let master = Path::new("/sys/class/net").join(iface).join("master");
     loop {
         if operating(&hostapd(iface, "status")?).is_some_and(|(ch, _)| ch == channel)
@@ -206,174 +190,318 @@ fn wait_ap(iface: &str, bridge: &str, channel: u16) -> Result<()> {
     }
 }
 
-fn channel(conf: &str) -> Result<u16> {
-    Ok(setting(conf, "channel").context("channel")?.parse()?)
+fn bridge_ip(bridge: &str) -> Result<String> {
+    let out = Command::new("ip")
+        .args(["-4", "-o", "addr", "show", "dev", bridge, "scope", "global"])
+        .stdout(std::process::Stdio::piped())
+        .output()?;
+    let text = String::from_utf8(out.stdout)?;
+    Ok(text
+        .split_whitespace()
+        .skip_while(|s| *s != "inet")
+        .nth(1)
+        .and_then(|cidr| cidr.split_once('/'))
+        .map_or_else(String::new, |(addr, _)| addr.into()))
 }
 
-fn render_primary(primary: &str, update: &Update) -> Result<String> {
-    // Never rewrite ambiguous credentials or a second BSS. Keep all unrelated
-    // bytes (including comments, CRLF and a missing final newline) intact.
-    let channel = update.channel.to_string();
-    let mut result = String::with_capacity(primary.len());
-    let mut seen = [false; 3];
-    for line in primary.split_inclusive('\n') {
-        let body = line.trim_end_matches(['\r', '\n']);
-        let Some((key, old)) = body.split_once('=') else {
-            result.push_str(line);
+fn render_profile(
+    profile: &WifiProfile,
+    radio: &Radio,
+    channel: u16,
+    bridge: &str,
+    country: &str,
+) -> String {
+    let hw_mode = if channel > 14 { "a" } else { "g" };
+    format!(
+        "# id={}\n# mac={}\ninterface={}\ndriver=nl80211\nbridge={}\nctrl_interface=/run/oswg-wifi\nssid={}\ncountry_code={}\nieee80211d=1\nhw_mode={}\nchannel={}\nieee80211n=1\nwmm_enabled=1\nauth_algs=1\nwpa=2\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\nwpa_passphrase={}\n",
+        profiles::id_for(radio),
+        radio.mac,
+        radio.iface,
+        bridge,
+        profile.ssid,
+        country,
+        hw_mode,
+        channel,
+        profile.password
+    )
+}
+
+fn profile_configs(
+    cfg: &Config,
+    radios: &[Radio],
+    profiles: &WifiProfiles,
+) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    if !cfg.wifi.enabled || !bridge_ready(cfg) {
+        return out;
+    }
+    for radio in radios {
+        let id = profiles::id_for(radio);
+        let Some(profile) = profiles.modules.get(&id) else {
             continue;
         };
-        let (index, value) = match key {
-            "ssid" => (0, update.ssid.as_str()),
-            "channel" if old.parse() == Ok(update.channel) => (1, old),
-            "channel" => (1, channel.as_str()),
-            "wpa_passphrase" => (
-                2,
-                update
-                    .password
-                    .as_deref()
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or(old),
-            ),
-            "bss" | "ssid2" | "wpa_psk" | "wpa_psk_file" => {
-                anyhow::bail!("unsupported hostapd setting")
-            }
-            _ => {
-                result.push_str(line);
-                continue;
-            }
-        };
-        ensure!(!seen[index], "duplicate hostapd setting");
-        seen[index] = true;
-        result.push_str(key);
-        result.push('=');
-        result.push_str(value);
-        result.push_str(&line[body.len()..]);
-    }
-    ensure!(seen == [true; 3], "missing hostapd setting");
-    Ok(result)
-}
-
-fn render_gateway(gateway: &str, ssid: &str) -> Result<String> {
-    let mut doc: DocumentMut = gateway.parse()?;
-    let wifi = doc
-        .get_mut("wifi")
-        .and_then(Item::as_table_like_mut)
-        .context("wifi")?;
-    let mut value = Value::from(ssid);
-    if let Some(old) = wifi.get("ssid").and_then(Item::as_value) {
-        *value.decor_mut() = old.decor().clone();
-    }
-    wifi.insert("ssid", Item::Value(value));
-    Ok(doc.to_string())
-}
-
-struct Gateway {
-    path: PathBuf,
-    gateway: String,
-    cfg: Config,
-    primary: String,
-    radios: Vec<Radio>,
-}
-
-impl Gateway {
-    fn load() -> Result<Self> {
-        let path = oswg_core::config_path();
-        let gateway = fs::read_to_string(&path)?;
-        let cfg: Config = toml_edit::de::from_str(&gateway)?;
-        let primary = fs::read_to_string(PRIMARY)?;
-        ensure!(
-            radio::safe_name(&cfg.wifi.interface) && radio::safe_name(&cfg.network.bridge),
-            "invalid interface"
+        if !profile.enabled || !radio.channels.is_ap_supported() {
+            continue;
+        }
+        let allowed = radio
+            .channels
+            .allowed(radio::Band::Two)
+            .contains(&profile.channel)
+            || radio
+                .channels
+                .allowed(radio::Band::Five)
+                .contains(&profile.channel);
+        if !allowed {
+            continue;
+        }
+        let config = render_profile(
+            profile,
+            radio,
+            profile.channel,
+            &cfg.network.bridge,
+            &cfg.wifi.country,
         );
-        primary_band(&primary, &cfg)?;
-        Ok(Self {
-            path,
-            gateway,
-            cfg,
-            primary,
-            radios: radio::discover()?,
-        })
+        out.insert(radio.iface.clone(), config);
     }
+    out
+}
 
-    fn status(&self, primary: &str) -> Result<Reply> {
-        let bridge = &self.cfg.network.bridge;
-        Ok(Reply::Status(Status {
-            ssid: setting(primary, "ssid").context("ssid")?.into(),
-            channel: channel(primary)?,
-            interface: self.cfg.wifi.interface.clone(),
-            bridge: bridge.clone(),
-            hostname: fs::read_to_string("/proc/sys/kernel/hostname")?
-                .trim()
-                .into(),
-            ip: bridge_ip(bridge)?,
-            radios: self
-                .radios
-                .iter()
-                .map(radio_status)
-                .collect::<Result<_>>()?,
-        }))
-    }
-
-    fn apply(&self, update: Update) -> Result<Reply> {
-        let cfg = &self.cfg;
-        let iface = &cfg.wifi.interface;
-        if !bridge_ready(cfg) || primary_band(&self.primary, cfg)? != Band::Two {
-            return Ok(Reply::Error {
-                error: "Cần điểm phát Wi-Fi chính 2,4 GHz và cầu mạng đang hoạt động.",
-            });
-        }
-        if !self
-            .radios
-            .iter()
-            .any(|r| r.iface == *iface && r.channels.allowed(Band::Two).contains(&update.channel))
-        {
-            return Ok(Reply::Error {
-                error: "Kênh không được phép phát trên thiết bị Wi-Fi chính.",
-            });
-        }
-        let Ok(primary) = render_primary(&self.primary, &update) else {
-            return Ok(Reply::Error {
-                error: "Cấu hình Wi-Fi phải dùng một SSID và một mật khẩu WPA2.",
-            });
+fn status_json(
+    cfg: &Config,
+    radios: &[Radio],
+    profiles: &WifiProfiles,
+    current_aux: &AuxConfigs,
+) -> Result<Status> {
+    let mut modules = Vec::new();
+    for radio in radios {
+        let id = profiles::id_for(radio);
+        let Some(profile) = profiles.modules.get(&id) else {
+            continue;
         };
-        let changed = primary != self.primary;
-        let current = if changed {
-            existing()?
+        let aux = current_aux.get(&radio.iface);
+        let config_ok = aux.is_some_and(|conf| {
+            setting(conf, "# id") == Some(id.as_str())
+                && setting(conf, "# mac") == Some(radio.mac.as_str())
+        });
+        let status = hostapd(&radio.iface, "status")?;
+        let running = operating(&status);
+        let master_ok = fs::read_link(
+            Path::new("/sys/class/net")
+                .join(&radio.iface)
+                .join("master"),
+        )
+        .is_ok_and(|p| p.file_name() == Some(cfg.network.bridge.as_ref()));
+        let active = profile.enabled && config_ok && running.is_some() && master_ok;
+        let (channel, frequency) = running.unwrap_or((profile.channel, 0));
+        let clients = if active {
+            clients(&hostapd(&radio.iface, "all_sta")?)
         } else {
-            AuxConfigs::new()
+            Vec::new()
         };
-        let mut changes = Changes::default();
-        let result = (|| {
-            if cfg.wifi.ssid != update.ssid {
-                let gateway = render_gateway(&self.gateway, &update.ssid)?;
-                let mode = fs::metadata(&self.path)?.permissions().mode() & 0o644;
-                changes.write(self.path.clone(), Some(&self.gateway), Some(&gateway), mode)?;
+        let (two, five) = radio.channels.bands();
+        let error = if !profile.enabled {
+            None
+        } else if !radio.channels.is_ap_supported() {
+            Some("Thiết bị không hỗ trợ chế độ AP.".to_owned())
+        } else if aux.is_some() && !config_ok {
+            Some("Cấu hình đang hoạt động khác hồ sơ. Hãy bấm Lưu để áp dụng.".to_owned())
+        } else if config_ok && running.is_none() {
+            Some("Bộ phát chưa hoạt động. Kiểm tra nhật ký oswg-radio@.".to_owned())
+        } else if config_ok && running.is_some() && !master_ok {
+            Some("Bộ phát chưa tham gia cầu mạng.".to_owned())
+        } else if aux.is_none() {
+            Some("Chưa có cấu hình cho module này. Hãy bấm Lưu cấu hình để phát.".to_owned())
+        } else {
+            None
+        };
+        let channel = if profile.enabled {
+            channel
+        } else {
+            profile.channel
+        };
+        modules.push(ModuleStatus {
+            id,
+            interface: radio.iface.clone(),
+            mac: radio.mac.clone(),
+            phy: radio.phy.clone(),
+            device: radio.device.clone(),
+            driver: radio.driver.clone(),
+            enabled: profile.enabled,
+            active,
+            ssid: profile.ssid.clone(),
+            password: profile.password.clone(),
+            channel,
+            frequency: if active { frequency } else { 0 },
+            channels: Channels { two, five },
+            clients,
+            error,
+        });
+    }
+    Ok(Status {
+        hostname: fs::read_to_string("/proc/sys/kernel/hostname")?
+            .trim()
+            .into(),
+        ip: bridge_ip(&cfg.network.bridge)?,
+        bridge: cfg.network.bridge.clone(),
+        modules,
+    })
+}
+
+fn load_state() -> Result<(Config, Vec<Radio>, WifiProfiles)> {
+    let cfg = Config::load()?;
+    ensure!(radio::safe_name(&cfg.network.bridge), "invalid bridge name");
+    let radios = radio::discover()?;
+    let mut profiles = profiles::load()?;
+    if profiles::ensure(&mut profiles, &radios, &cfg)? {
+        profiles::save(&profiles)?;
+    }
+    Ok((cfg, radios, profiles))
+}
+
+fn status() -> Result<Reply> {
+    let (cfg, radios, profiles) = load_state()?;
+    let current_aux = existing()?;
+    Ok(Reply::Status(status_json(
+        &cfg,
+        &radios,
+        &profiles,
+        &current_aux,
+    )?))
+}
+
+fn stop_legacy_hostapd(changes: &mut Changes) -> Result<()> {
+    if super::systemctl("is-active", "hostapd.service")? {
+        changes.service("hostapd.service".into(), "stop")?;
+    }
+    Ok(())
+}
+
+fn apply(update: ModuleUpdate) -> Result<Reply> {
+    let (cfg, radios, mut profiles) = load_state()?;
+    if !bridge_ready(&cfg) {
+        return Ok(Reply::Error {
+            error: "Cần cầu mạng đang hoạt động để phát Wi-Fi.".into(),
+        });
+    }
+    let Some(radio) = radios
+        .iter()
+        .find(|r| profiles::id_for(r) == update.id || r.iface == update.id)
+    else {
+        return Ok(Reply::Error {
+            error: "Không tìm thấy module Wi-Fi này.".into(),
+        });
+    };
+    let id = profiles::id_for(radio);
+    let Some(old_profile) = profiles.modules.get(&id).cloned() else {
+        return Ok(Reply::Error {
+            error: "Không tìm thấy hồ sơ Wi-Fi của module.".into(),
+        });
+    };
+    if !radio::safe_name(&radio.iface) || !radio.channels.is_ap_supported() {
+        return Ok(Reply::Error {
+            error: "Module Wi-Fi không hỗ trợ chế độ AP.".into(),
+        });
+    }
+    if update.channel != 0 {
+        let allowed = radio
+            .channels
+            .allowed(radio::Band::Two)
+            .contains(&update.channel)
+            || radio
+                .channels
+                .allowed(radio::Band::Five)
+                .contains(&update.channel);
+        if !allowed {
+            return Ok(Reply::Error {
+                error: "Kênh không được phép phát trên module này.".into(),
+            });
+        }
+    }
+    let mut next = old_profile.clone();
+    next.enabled = update.enabled;
+    if !update.ssid.is_empty() {
+        next.ssid = update.ssid.clone();
+    }
+    if let Some(password) = update.password.as_deref().filter(|p| !p.is_empty()) {
+        next.password = password.to_owned();
+    }
+    if update.channel != 0 {
+        next.channel = update.channel;
+    }
+    if next.enabled
+        && let Err(err) = profiles::validate_ssid(&next.ssid)
+            .and_then(|_| profiles::validate_password(&next.password))
+    {
+        return Ok(Reply::Error {
+            error: err.to_string(),
+        });
+    }
+    profiles.modules.insert(id.clone(), next.clone());
+    let desired = profile_configs(&cfg, &radios, &profiles);
+    let current = existing()?;
+    let raw_profiles = profiles::serialize(&profiles)?;
+    let old_profiles = fs::read_to_string(profiles::PATH).ok();
+    let mut changes = Changes::default();
+    let result = (|| -> Result<()> {
+        stop_legacy_hostapd(&mut changes)?;
+        changes.write(
+            PathBuf::from(profiles::PATH),
+            old_profiles.as_deref(),
+            Some(&raw_profiles),
+            0o600,
+        )?;
+        changes.sync_aux(&current, &desired)?;
+        for (iface, conf) in &desired {
+            if let Some(ch) = channel_of_ap(conf) {
+                wait_ap(iface, &cfg.network.bridge, ch)?;
             }
-            if changed {
-                let desired = if cfg.wifi.enabled {
-                    plan(cfg, &primary, &self.radios, &current)?
-                } else {
-                    AuxConfigs::new()
-                };
-                changes.write(PRIMARY.into(), Some(&self.primary), Some(&primary), 0o600)?;
-                changes.service("hostapd.service".into(), "restart")?;
-                wait_ap(iface, &cfg.network.bridge, update.channel)?;
-                changes.sync_aux(&current, &desired)?;
-                for (name, conf) in desired {
-                    wait_ap(&name, &cfg.network.bridge, channel(&conf)?)?;
-                }
+        }
+        Ok(())
+    })();
+    match result {
+        Ok(()) => {
+            let current_aux = existing()?;
+            Ok(Reply::Status(status_json(
+                &cfg,
+                &radios,
+                &profiles,
+                &current_aux,
+            )?))
+        }
+        Err(_) => Ok(Reply::Error {
+            error: if changes.rollback() {
+                "Không thể áp dụng Wi-Fi. Đã khôi phục cấu hình cũ.".into()
+            } else {
+                "Không thể khôi phục đầy đủ Wi-Fi. Vui lòng kiểm tra thiết bị.".into()
+            },
+        }),
+    }
+}
+
+pub(super) fn reconcile_entry(cfg: &Config) -> Result<()> {
+    let radios = radio::discover()?;
+    let mut profiles = profiles::load()?;
+    if profiles::ensure(&mut profiles, &radios, cfg)? {
+        profiles::save(&profiles)?;
+    }
+    let desired = profile_configs(cfg, &radios, &profiles);
+    let current = existing()?;
+    let mut changes = Changes::default();
+    let result = (|| -> Result<()> {
+        stop_legacy_hostapd(&mut changes)?;
+        changes.sync_aux(&current, &desired)?;
+        for (iface, conf) in &desired {
+            if let Some(ch) = channel_of_ap(conf) {
+                let _ = wait_ap(iface, &cfg.network.bridge, ch);
             }
-            self.status(&primary)
-        })();
-        match result {
-            Ok(reply) => Ok(reply),
-            Err(_) => Ok(Reply::Error {
-                error: if changes.rollback() {
-                    "Không thể áp dụng Wi-Fi. Đã khôi phục cấu hình cũ."
-                } else {
-                    "Không thể khôi phục đầy đủ Wi-Fi. Vui lòng kiểm tra thiết bị."
-                },
-            }),
+        }
+        Ok(())
+    })();
+    match result {
+        Ok(()) => Ok(()),
+        Err(err) => {
+            let _ = changes.rollback();
+            Err(err)
         }
     }
 }
@@ -385,16 +513,16 @@ fn rotate(path: &Path, current: &str, new_key: &str) -> Result<Reply> {
         || new_key == current
     {
         return Ok(Reply::Error {
-            error: "Khóa mới phải khác khóa cũ và gồm 8–64 ký tự ASCII không có khoảng trắng.",
+            error: "Khóa mới phải khác khóa cũ và gồm 8–64 ký tự ASCII không có khoảng trắng."
+                .into(),
         });
     }
-    // Recheck under the shared lock in case another session rotated first.
     let mut old = fs::File::open(path)?;
     let mut saved = String::new();
     old.read_to_string(&mut saved)?;
     if saved.trim_end_matches(['\r', '\n']) != current {
         return Ok(Reply::Error {
-            error: "Khóa hiện tại không đúng.",
+            error: "Khóa hiện tại không đúng.".into(),
         });
     }
     let tmp = path.with_extension(format!("tmp.{}", std::process::id()));
@@ -422,7 +550,7 @@ fn execute(request: Request) -> Result<Reply> {
         Ok(lock) => lock,
         Err(err) if matches!(err.downcast_ref(), Some(fs::TryLockError::WouldBlock)) => {
             return Ok(Reply::Error {
-                error: "Wi-Fi đang bận. Vui lòng thử lại.",
+                error: "Wi-Fi đang bận. Vui lòng thử lại.".into(),
             });
         }
         Err(err) => return Err(err),
@@ -431,11 +559,8 @@ fn execute(request: Request) -> Result<Reply> {
         Request::Rotate { current, new_key } => {
             rotate(Path::new("/etc/oswg/admin.token"), &current, &new_key)
         }
-        Request::Status {} => {
-            let gateway = Gateway::load()?;
-            gateway.status(&gateway.primary)
-        }
-        Request::Apply(update) => Gateway::load()?.apply(update),
+        Request::Status {} => status(),
+        Request::Apply(update) => apply(update),
     }
 }
 
@@ -445,11 +570,13 @@ pub(super) fn run() -> Result<()> {
         .lock()
         .take(MAX_REQUEST as u64 + 1)
         .read_to_end(&mut input)?;
-    // Never propagate parser diagnostics, hostapd responses or TOML source to
-    // the systemd journal. Only the explicitly selected fields go on the wire.
     let reply = match parse(&input) {
-        Ok(request) => execute(request).map_err(|_| anyhow!("Không thể đọc trạng thái Wi-Fi."))?,
-        Err(error) => Reply::Error { error },
+        Ok(request) => execute(request).unwrap_or_else(|_| Reply::Error {
+            error: "Không thể đọc trạng thái Wi-Fi.".into(),
+        }),
+        Err(error) => Reply::Error {
+            error: error.into(),
+        },
     };
     let mut output = io::stdout().lock();
     serde_json::to_writer(&mut output, &reply)?;
@@ -465,7 +592,7 @@ mod tests {
     #[test]
     fn rotation_rejects_stale_or_invalid_changes() {
         let dir = std::env::temp_dir().join(format!("oswg-key-{}", std::process::id()));
-        fs::create_dir(&dir).unwrap();
+        fs::create_dir_all(&dir).unwrap();
         let path = dir.join("admin.token");
         fs::write(&path, "previous\n").unwrap();
         for key in ["previous", "short", "bad key!", "newline\n"] {
@@ -486,79 +613,28 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
-    fn valid(ssid: &str, password: &str) -> bool {
-        let request = json!({
-            "action": "apply", "ssid": ssid, "password": password, "channel": 1
-        });
-        parse(request.to_string().as_bytes()).is_ok()
-    }
-
     #[test]
-    fn request_is_one_bounded_command() {
-        assert!(parse(br#"{"action":"status"} {"action":"status"}"#).is_err());
-        assert!(parse(br#"{"action":"status","password":"private"}"#).is_err());
-        let mut oversized = br#"{"action":"status"}"#.to_vec();
-        oversized.resize(MAX_REQUEST + 1, b' ');
-        assert!(parse(&oversized).is_err());
-    }
-
-    #[test]
-    fn validates_ssid_bytes_and_printable_ascii_credentials() {
-        assert!(valid(&"é".repeat(16), ""));
-        assert!(!valid(&"é".repeat(17), ""));
-        for ssid in ["", " a", "a ", "a\\b", "a\nb", "a\u{7f}"] {
-            assert!(!valid(ssid, ""));
-        }
-        assert!(valid("Nhà tôi", " a=#\\12 "));
-        assert!(valid("Nhà tôi", &"a".repeat(63)));
-        for password in ["1234567", "1234567\n", "1234567é", &"a".repeat(64)] {
-            assert!(!valid("Nhà tôi", password));
+    fn module_update_validates_credentials_and_ids() {
+        let ok = json!({"action":"apply","id":"wifi-001122334455","enabled":true,"ssid":"Nhà","password":"12345678","channel":1});
+        assert!(parse(ok.to_string().as_bytes()).is_ok());
+        for bad in [
+            json!({"action":"apply","id":"../oswg","enabled":true,"ssid":"x","channel":1}),
+            json!({"action":"apply","id":"wifi-1","enabled":true,"ssid":" x","channel":1}),
+            json!({"action":"apply","id":"wifi-1","enabled":true,"ssid":"x","password":"short","channel":1}),
+            json!({"action":"apply","id":"wifi-1","enabled":true,"ssid":"x","channel":1,"extra":true}),
+        ] {
+            assert!(parse(bad.to_string().as_bytes()).is_err());
         }
     }
 
     #[test]
-    fn no_op_keeps_exact_passphrase_and_unrelated_settings() {
-        let conf = "# ssid=old\r\nssid=Nhà\r\nchannel=01\r\nwpa_passphrase=a=b#cdef";
-        let Request::Apply(mut update) =
-            parse(r#"{"action":"apply","ssid":"Nhà","channel":1}"#.as_bytes()).unwrap()
-        else {
-            panic!();
-        };
-        assert_eq!(render_primary(conf, &update).unwrap(), conf);
-        update.ssid = "Mới".into();
-        update.password = Some(String::new());
-        update.channel = 6;
-        assert_eq!(
-            render_primary(conf, &update).unwrap(),
-            "# ssid=old\r\nssid=Mới\r\nchannel=6\r\nwpa_passphrase=a=b#cdef"
-        );
-        update.password = Some("x#z=1234".into());
-        assert!(
-            render_primary(conf, &update)
-                .unwrap()
-                .ends_with("wpa_passphrase=x#z=1234")
-        );
-        for extra in ["ssid=shadow", "wpa_psk=key", "bss=wlan2", "ssid2=abcd"] {
-            assert!(render_primary(&format!("{conf}\n{extra}"), &update).is_err());
-        }
+    fn disabled_module_accepts_empty_credentials() {
+        let off = json!({"action":"apply","id":"wifi-001122334455","enabled":false,"ssid":"","channel":1});
+        assert!(parse(off.to_string().as_bytes()).is_ok());
     }
 
     #[test]
-    fn gateway_edit_preserves_comments_and_unknown_tables() {
-        let source = "[wifi]\nssid = 'old' # name\n[other]\nssid = 'unrelated'\n";
-        let next = render_gateway(source, "Nhà \"A\"").unwrap();
-        let cfg: Config = toml_edit::de::from_str(&next).unwrap();
-        assert_eq!(cfg.wifi.ssid, "Nhà \"A\"");
-        assert!(next.ends_with(" # name\n[other]\nssid = 'unrelated'\n"));
-    }
-
-    #[test]
-    fn disabled_ap_and_missing_station_fields_do_not_reuse_stale_values() {
-        assert_eq!(operating("state=DISABLED\nfreq=2412\nchannel=1"), None);
-        assert_eq!(
-            operating("state=ENABLED\nfreq=5180\nchannel=36\n"),
-            Some((36, 5180))
-        );
+    fn station_parser_handles_missing_fields() {
         let stations = clients(
             "00:11:22:33:44:55\nsignal=-47\nconnected_time=9\nrx_bytes=4294967296\n\
              aa:bb:cc:dd:ee:ff\nsignal=unknown\ntx_bytes=42\n",

@@ -1,0 +1,1 @@
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="a69c", ATTR{idProduct}=="5721", RUN+="/bin/sh -c 'echo -n %k:1.0 > /sys/bus/usb/drivers/usb-storage/bind 2>/dev/null || true; /usr/sbin/usb_modeswitch -W -K -v a69c -p 5721'"

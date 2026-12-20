@@ -1,0 +1,14 @@
+[Unit]
+Description=OSWG Bluetooth management socket
+
+[Socket]
+ListenStream=/run/oswg-bt.sock
+SocketUser=root
+SocketGroup=oswg
+SocketMode=0660
+Accept=yes
+MaxConnections=4
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

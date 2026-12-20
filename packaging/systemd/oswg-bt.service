@@ -1,0 +1,20 @@
+[Unit]
+Description=OSWG Bluetooth profile reconciliation
+After=bluetooth.service network.target
+ConditionPathExists=/etc/oswg/gateway.toml
+
+[Service]
+Type=oneshot
+ExecSearchPath=/usr/local/share/mise/shims:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=MISE_STATE_DIR=/tmp/mise-state MISE_OFFLINE=1 MISE_NOT_FOUND_AUTO_INSTALL=0 MISE_NOT_FOUND_SYSTEM_FALLBACK=0
+ExecStart=oswg bluetooth reconcile
+UMask=0077
+RuntimeDirectory=oswg-bt
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/etc/oswg /run/oswg-bt
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes

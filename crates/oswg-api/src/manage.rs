@@ -90,9 +90,21 @@ pub(super) async fn secure_response(req: Request, next: Next) -> Response {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Change {
+    id: String,
+    enabled: bool,
     ssid: String,
-    channel: u16,
     password: Option<String>,
+    channel: u16,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BluetoothChange {
+    id: String,
+    enabled: bool,
+    name: String,
+    discoverable: bool,
+    pairable: bool,
 }
 
 #[derive(Deserialize)]
@@ -123,11 +135,11 @@ pub(super) async fn rotate(
     .await
 }
 
-pub(super) async fn status(State(state): State<AppState>) -> Response {
+pub(super) async fn wifi_status(State(state): State<AppState>) -> Response {
     invoke(&state.management, json!({"action":"status"})).await
 }
 
-pub(super) async fn apply(
+pub(super) async fn wifi_update(
     State(state): State<AppState>,
     body: Result<Json<Change>, JsonRejection>,
 ) -> Response {
@@ -137,11 +149,52 @@ pub(super) async fn apply(
             "Dữ liệu cấu hình Wi-Fi không hợp lệ.",
         );
     };
-    let mut request = json!({"action":"apply", "ssid":change.ssid, "channel":change.channel});
+    let mut request = json!({
+        "action":"apply", "id":change.id, "enabled":change.enabled,
+        "ssid":change.ssid, "channel":change.channel
+    });
     if let Some(password) = change.password.filter(|p| !p.is_empty()) {
         request["password"] = Value::String(password);
     }
     invoke(&state.management, request).await
+}
+
+pub(super) async fn bluetooth_status() -> Response {
+    bluetooth(json!({"action":"status"})).await
+}
+
+pub(super) async fn bluetooth_update(
+    body: Result<Json<BluetoothChange>, JsonRejection>,
+) -> Response {
+    let Ok(Json(change)) = body else {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "Dữ liệu cấu hình Bluetooth không hợp lệ.",
+        );
+    };
+    bluetooth(json!({
+        "action":"apply", "id":change.id, "enabled":change.enabled,
+        "name":change.name, "discoverable":change.discoverable, "pairable":change.pairable
+    }))
+    .await
+}
+
+async fn bluetooth(request: Value) -> Response {
+    match timeout(
+        Duration::from_secs(30),
+        exchange("/run/oswg-bt.sock", request),
+    )
+    .await
+    {
+        Ok(Ok(data)) if data.get("error").is_some() => {
+            (StatusCode::UNPROCESSABLE_ENTITY, Json(data)).into_response()
+        }
+        Ok(Ok(data)) => Json(data).into_response(),
+        _ => error(
+            StatusCode::BAD_GATEWAY,
+            "Không kết nối được dịch vụ quản lý Bluetooth.",
+        ),
+    }
 }
 
 #[derive(Deserialize)]

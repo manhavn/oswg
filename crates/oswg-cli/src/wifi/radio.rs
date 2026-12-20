@@ -7,16 +7,7 @@ pub(super) enum Band {
     Two,
 }
 
-impl Band {
-    pub fn mode(self) -> &'static str {
-        match self {
-            Self::Five => "a",
-            Self::Two => "g",
-        }
-    }
-}
-
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Channels {
     ap: bool,
     two: Vec<u16>,
@@ -24,7 +15,7 @@ pub(super) struct Channels {
 }
 
 impl Channels {
-    fn parse(info: &str) -> Self {
+    pub(super) fn parse(info: &str) -> Self {
         let mut result = Self::default();
         let mut modes = false;
         for line in info.lines().map(str::trim) {
@@ -76,22 +67,28 @@ impl Channels {
         }
     }
 
-    fn channel(&self, band: Band) -> Option<u16> {
-        let available = self.allowed(band);
-        let preferred: &[u16] = match band {
-            Band::Two => &[1, 6, 11],
-            Band::Five => &[36, 40, 44, 48, 149, 153, 157, 161, 165],
-        };
-        preferred.iter().find(|c| available.contains(c)).copied()
+    pub(super) fn bands(&self) -> (Vec<u16>, Vec<u16>) {
+        (
+            self.allowed(Band::Two).to_vec(),
+            self.allowed(Band::Five).to_vec(),
+        )
+    }
+
+    pub(super) fn is_ap_supported(&self) -> bool {
+        self.ap
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Radio {
     pub iface: String,
     pub phy: String,
     pub mac: String,
     pub idle: bool,
     pub channels: Channels,
+    pub device: String,
+    pub driver: String,
+    pub hardware: String,
 }
 
 fn attribute(path: &Path, name: &str) -> Option<String> {
@@ -145,9 +142,32 @@ pub(super) fn identity(iface: &str) -> (String, String) {
     )
 }
 
+/// Stable hardware identity for a sysfs device (USB/PCI path).
+pub(crate) fn hardware_id(device: &Path) -> String {
+    for p in device.ancestors() {
+        if let (Some(v), Some(d)) = (attribute(p, "idVendor"), attribute(p, "idProduct")) {
+            let serial = attribute(p, "serial").filter(|s| !s.is_empty());
+            let fallback = p
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .replace('.', "_");
+            return format!("usb:{v}:{d}:{}", serial.unwrap_or(fallback));
+        }
+        if let (Some(v), Some(d)) = (attribute(p, "vendor"), attribute(p, "device")) {
+            return format!(
+                "pci:{v}:{d}:{}",
+                p.file_name().unwrap_or_default().to_string_lossy()
+            );
+        }
+    }
+    "unknown".into()
+}
+
 impl Radio {
     pub fn report(&self) {
-        let (id, driver) = identity(&self.iface);
+        let id = &self.device;
+        let driver = &self.driver;
         println!(
             "{} {} device={} driver={} AP={} 2.4GHz={:?} 5GHz={:?} idle={}",
             self.iface,
@@ -204,65 +224,26 @@ pub(super) fn discover() -> Result<Vec<Radio>> {
                 .lines()
                 .any(|l| l.trim() == "type managed");
         let channels = Channels::parse(&iw(&["phy", &phy, "info"])?);
+        let (device, driver) = identity(&iface);
+        let hardware = fs::canonicalize(format!("/sys/class/net/{iface}/device"))
+            .map(|p| hardware_id(&p))
+            .unwrap_or_else(|_| "unknown".into());
         radios.push(Radio {
             iface,
             phy,
             mac,
             idle,
             channels,
+            device,
+            driver,
+            hardware,
         });
     }
     radios.sort_by(|a, b| a.iface.cmp(&b.iface));
+    // A physical radio can expose several virtual interfaces; manage one only.
+    let mut seen = std::collections::BTreeSet::new();
+    radios.retain(|radio| seen.insert(radio.phy.clone()));
     Ok(radios)
-}
-
-pub(super) struct Assignment<'a> {
-    pub radio: &'a Radio,
-    pub band: Band,
-    pub channel: u16,
-}
-
-pub(super) fn select<'a>(
-    radios: &'a [Radio],
-    primary: &str,
-    primary_band: Band,
-    owned: impl Fn(&Radio) -> Option<Band>,
-) -> Vec<Assignment<'a>> {
-    let mut selected: Vec<Assignment> = Vec::new();
-    let present = radios.iter().any(|r| r.iface == primary);
-    for band in [Band::Five, Band::Two] {
-        if present && band == primary_band {
-            continue;
-        }
-        let best = radios
-            .iter()
-            .filter(|r| {
-                safe_name(&r.iface)
-                    && (r.idle || owned(r).is_some())
-                    && !radios.iter().any(|other| {
-                        other.phy == r.phy
-                            && (other.iface == primary || (!other.idle && owned(other).is_none()))
-                    })
-                    && !selected.iter().any(|a| a.radio.phy == r.phy)
-            })
-            .filter_map(|r| {
-                Some(Assignment {
-                    radio: r,
-                    band,
-                    channel: r.channels.channel(band)?,
-                })
-            })
-            .min_by_key(|a| {
-                (
-                    owned(a.radio) != Some(band),
-                    band == Band::Five && a.radio.channels.channel(Band::Two).is_some(),
-                )
-            });
-        if let Some(a) = best {
-            selected.push(a);
-        }
-    }
-    selected
 }
 
 #[cfg(test)]
@@ -275,6 +256,9 @@ mod tests {
             phy: name.into(),
             mac: name.into(),
             idle: true,
+            device: "test".into(),
+            driver: "test".into(),
+            hardware: "test".into(),
             channels: Channels::parse(&format!(
                 "Supported interface modes:\n * managed\n * AP\nBand 1:\n{freqs}"
             )),
@@ -287,8 +271,8 @@ mod tests {
             "usb",
             "\t\t\t* 2412.0 MHz [1] (20.0 dBm)\n\t\t\t* 5180.0 MHz [36] (no IR)\n\t\t\t* 5200.0 MHz [40] (17.0 dBm)",
         );
-        assert_eq!(r.channels.channel(Band::Two), Some(1));
-        assert_eq!(r.channels.channel(Band::Five), Some(40));
+        assert_eq!(r.channels.allowed(Band::Two), [1]);
+        assert_eq!(r.channels.allowed(Band::Five), [40]);
     }
 
     #[test]
@@ -296,15 +280,13 @@ mod tests {
         let c = Channels::parse(
             "Supported interface modes:\n * AP/VLAN\nSupported TX frame types:\n * AP\n * 5180 MHz [36] (20.0 dBm)",
         );
-        assert_eq!(c.channel(Band::Five), None);
         assert!(c.allowed(Band::Five).is_empty());
         let r = radio(
             "usb",
             "* 5180 MHz [36] (disabled)\n* 5200 MHz [40] (no IR)\n* 5220 MHz [44] (radar detection)\n* 5240 MHz [48] (20.0 dBm)\n* 5955 MHz [1] (20.0 dBm)",
         );
-        assert_eq!(r.channels.channel(Band::Five), Some(48));
-        assert_eq!(r.channels.channel(Band::Two), None);
         assert_eq!(r.channels.allowed(Band::Five), [48]);
+        assert!(r.channels.allowed(Band::Two).is_empty());
     }
 
     #[test]
@@ -315,47 +297,5 @@ mod tests {
         );
         assert_eq!(r.channels.allowed(Band::Two), [2]);
         assert_eq!(r.channels.allowed(Band::Five), [36]);
-    }
-
-    #[test]
-    fn add_remove_and_replug_leave_primary_alone() {
-        let mut radios = vec![radio("main", "* 2412 MHz [1]")];
-        let plan = |rs: &[Radio]| {
-            select(rs, "main", Band::Two, |_| None)
-                .into_iter()
-                .map(|a| (a.radio.iface.clone(), a.band))
-                .collect::<Vec<_>>()
-        };
-        assert!(plan(&radios).is_empty());
-        radios.push(radio("usb", "* 2412 MHz [1]\n* 5180 MHz [36]"));
-        assert_eq!(plan(&radios), [("usb".into(), Band::Five)]);
-        let mut extra = radios.pop().unwrap();
-        assert!(plan(&radios).is_empty());
-        extra.iface = "wlan2".into();
-        radios.push(extra);
-        assert_eq!(plan(&radios), [("wlan2".into(), Band::Five)]);
-        radios[1].idle = false;
-        assert!(plan(&radios).is_empty());
-        radios[1].idle = true;
-        radios[1].phy = "main".into();
-        assert!(plan(&radios).is_empty());
-    }
-
-    #[test]
-    fn fills_both_bands_without_moving_a_working_five_ghz_ap() {
-        let mut radios = vec![
-            radio("dual", "* 2412 MHz [1]\n* 5180 MHz [36]"),
-            radio("five", "* 5200 MHz [40]"),
-        ];
-        let assignments = select(&radios, "absent", Band::Two, |_| None);
-        assert_eq!(
-            assignments.iter().map(|a| a.channel).collect::<Vec<_>>(),
-            [40, 1]
-        );
-        radios[0].idle = false;
-        let assignments = select(&radios, "main", Band::Two, |r| {
-            (r.iface == "dual").then_some(Band::Five)
-        });
-        assert_eq!(assignments[0].channel, 36);
     }
 }

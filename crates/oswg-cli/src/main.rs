@@ -1,3 +1,4 @@
+mod bluetooth;
 mod wifi;
 
 use anyhow::{Context, Result, bail};
@@ -20,6 +21,11 @@ enum Commands {
     Wifi {
         #[command(subcommand)]
         command: wifi::Action,
+    },
+    /// Inspect Bluetooth adapters or reconcile saved module profiles.
+    Bluetooth {
+        #[command(subcommand)]
+        command: bluetooth::Action,
     },
     Serve {
         #[arg(long, default_value = "127.0.0.1")]
@@ -87,6 +93,7 @@ async fn main() -> Result<()> {
             }
         }
         Commands::Wifi { command } => wifi::run(command)?,
+        Commands::Bluetooth { command } => bluetooth::run(command)?,
         Commands::Serve { host, port } => oswg_api::serve(&host, port).await?,
         Commands::Config {
             command: ConfigCommand::Show,

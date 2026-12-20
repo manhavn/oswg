@@ -439,7 +439,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "oswg-api"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -453,7 +453,7 @@ dependencies = [
 
 [[package]]
 name = "oswg-cli"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -462,6 +462,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "toml",
  "toml_edit",
  "tracing",
  "tracing-subscriber",
@@ -469,7 +470,7 @@ dependencies = [
 
 [[package]]
 name = "oswg-core"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "serde",
