@@ -238,6 +238,41 @@ fn iw(args: &[&str]) -> Result<String> {
     Ok(String::from_utf8(out.stdout)?)
 }
 
+fn ip(args: &[&str]) -> Result<()> {
+    let status = Command::new("ip")
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .context("running ip")?;
+    ensure!(status.success(), "ip {args:?} failed");
+    Ok(())
+}
+
+fn same_phy(a: &Path, b: &Path) -> Result<bool> {
+    Ok(fs::canonicalize(a.join("phy80211"))? == fs::canonicalize(b.join("phy80211"))?)
+}
+
+fn find_companion(parent: &str, address: &str) -> Result<Option<String>> {
+    let net = Path::new("/sys/class/net");
+    let parent_path = net.join(parent);
+    for entry in fs::read_dir(net)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let path = entry.path();
+        if name != parent
+            && safe_name(&name)
+            && path.join("phy80211").exists()
+            && same_phy(&parent_path, &path)?
+            && attribute(&path, "address").is_some_and(|a| a.eq_ignore_ascii_case(address))
+        {
+            return Ok(Some(name));
+        }
+    }
+    Ok(None)
+}
+
 pub(super) fn secondary_name(mac: &str) -> String {
     format!("owg{}", mac.replace(':', ""))
 }
@@ -261,13 +296,31 @@ pub(super) fn create_secondary(parent: &str, iface: &str, mac: &str) -> Result<b
     );
     let net = Path::new("/sys/class/net");
     let address = secondary_address(mac)?;
+    let parent_path = net.join(parent);
+    ensure!(parent_path.exists(), "parent Wi-Fi interface missing");
     let path = net.join(iface);
     if path.exists() {
         ensure!(
-            attribute(&path, "address").as_deref() == Some(&address)
-                && fs::canonicalize(path.join("phy80211"))?
-                    == fs::canonicalize(net.join(parent).join("phy80211"))?,
+            attribute(&path, "address").as_deref() == Some(address.as_str())
+                && same_phy(&parent_path, &path)?,
             "AP interface name already in use"
+        );
+        return Ok(false);
+    }
+    // Realtek USB parts register both adapters up front. Rename that
+    // existing companion instead of asking the driver for a third adapter.
+    if let Some(companion) = find_companion(parent, &address)? {
+        let companion_path = net.join(&companion);
+        ensure!(
+            !companion_path.join("master").exists(),
+            "secondary Wi-Fi interface is already in a bridge"
+        );
+        ip(&["link", "set", "dev", &companion, "down"])?;
+        ip(&["link", "set", "dev", &companion, "name", iface])?;
+        ensure!(
+            attribute(&path, "address").as_deref() == Some(address.as_str())
+                && same_phy(&parent_path, &path)?,
+            "could not rename companion Wi-Fi interface"
         );
         return Ok(false);
     }
@@ -285,7 +338,7 @@ pub(super) fn create_secondary(parent: &str, iface: &str, mac: &str) -> Result<b
     Ok(true)
 }
 
-pub(super) fn remove_secondary(iface: &str, mac: &str) -> Result<()> {
+pub(super) fn remove_secondary(iface: &str, mac: &str, delete: bool) -> Result<()> {
     let path = Path::new("/sys/class/net").join(iface);
     if path.exists() {
         ensure!(
@@ -293,7 +346,13 @@ pub(super) fn remove_secondary(iface: &str, mac: &str) -> Result<()> {
                 && attribute(&path, "address").as_deref() == Some(secondary_address(mac)?.as_str()),
             "refusing to remove unrelated interface"
         );
-        iw(&["dev", iface, "del"])?;
+        if path.join("master").exists() {
+            let _ = ip(&["link", "set", "dev", iface, "nomaster"]);
+        }
+        let _ = ip(&["link", "set", "dev", iface, "down"]);
+        if delete {
+            iw(&["dev", iface, "del"])?;
+        }
     }
     Ok(())
 }
@@ -339,10 +398,28 @@ pub(super) fn discover() -> Result<Vec<Radio>> {
             hardware,
         });
     }
-    radios.sort_by(|a, b| a.iface.cmp(&b.iface));
     // A physical radio can expose several virtual interfaces; manage one only.
-    let mut seen = std::collections::BTreeSet::new();
-    radios.retain(|radio| seen.insert(radio.phy.clone()));
+    // Prefer the interface whose address matches the phy's permanent address;
+    // the companion adapter created by Realtek uses a locally administered MAC.
+    let mut by_phy: std::collections::BTreeMap<String, Vec<Radio>> =
+        std::collections::BTreeMap::new();
+    for radio in radios {
+        by_phy.entry(radio.phy.clone()).or_default().push(radio);
+    }
+    let mut radios = Vec::new();
+    for (phy, mut group) in by_phy {
+        let phy_mac = fs::read_to_string(format!("/sys/class/ieee80211/{phy}/macaddress"))
+            .ok()
+            .map(|s| s.trim().to_owned());
+        group.sort_by_key(|radio| {
+            let matches_phy = phy_mac
+                .as_deref()
+                .is_some_and(|mac| mac.eq_ignore_ascii_case(&radio.mac));
+            (!matches_phy, radio.iface.clone())
+        });
+        radios.push(group.remove(0));
+    }
+    radios.sort_by(|a, b| a.iface.cmp(&b.iface));
     Ok(radios)
 }
 
@@ -363,6 +440,18 @@ mod tests {
                 "Supported interface modes:\n * managed\n * AP\nBand 1:\n{freqs}"
             )),
         }
+    }
+
+    #[test]
+    fn companion_address_is_locally_administered_and_distinct() {
+        assert_eq!(
+            secondary_address("90:de:80:8c:61:4d").unwrap(),
+            "92:de:80:8c:61:4d"
+        );
+        assert_eq!(
+            secondary_address("02:00:00:00:00:01").unwrap(),
+            "82:00:00:00:00:01"
+        );
     }
 
     #[test]

@@ -59,11 +59,11 @@ For systemd (250+), use a **system install**, not a shim under a personal home d
 
 ```toml
 [tools]
-"github:manhavn/oswg" = "0.3.0"
+"github:manhavn/oswg" = "0.3.1"
 ```
 
 ```sh
-mise install --system github:manhavn/oswg@0.3.0
+mise install --system github:manhavn/oswg@0.3.1
 mise reshim --system
 sudo /usr/local/share/mise/shims/oswg service install --mode auto
 ```
@@ -81,7 +81,7 @@ Set `[network] mode = "bridge"` with the Ethernet bridge, `[wifi] enabled = true
 
 On boot and after a module is plugged in, OSWG restores enabled profiles, leaves disabled ones off and creates an enabled profile for each unknown module. Bluetooth settings are applied per controller through BlueZ; the display name is the adapter alias.
 
-Under **Băng tần và kênh phát**, select 2.4 GHz, 5 GHz or both and choose a channel per band. Clear both boxes and save to stop broadcasting without losing the profile. A module can broadcast on both bands with the same SSID and password only if its driver advertises two APs on two different channels in a single combination. Otherwise selecting one band replaces the other. Separate modules can always select bands independently. Disabled, no-IR and DFS channels are excluded.
+Under **Băng tần và kênh phát**, select 2.4 GHz, 5 GHz or both and choose a channel per band. Clear both boxes and save to stop broadcasting without losing the profile. A module can broadcast on both bands with the same SSID and password only if its driver advertises two APs on two different channels in a single combination. Where the driver pre-registers a companion interface on the same phy, OSWG reuses it for the second band instead of creating another interface. Otherwise selecting one band replaces the other. Separate modules can always select bands independently. Disabled, no-IR and DFS channels are excluded.
 
 Each selected band runs its own `oswg-radio@<interface>.service` hostapd instance with `/run/oswg-wifi/<interface>.conf`. The distribution `hostapd.service` is disabled after migration.
 
@@ -144,7 +144,7 @@ rustup target add aarch64-unknown-linux-gnu
 # or: mise run build-arm64
 ```
 
-To package just one target, run `./scripts/package-release.sh 0.3.0 aarch64-unknown-linux-gnu` after building it. The separate `release.sh` command publishes a **single** archive via `gh`; do not run it for manual multi-platform uploads.
+To package just one target, run `./scripts/package-release.sh 0.3.1 aarch64-unknown-linux-gnu` after building it. The separate `release.sh` command publishes a **single** archive via `gh`; do not run it for manual multi-platform uploads.
 
 ## Security and networking notes
 

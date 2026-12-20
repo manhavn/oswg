@@ -173,7 +173,7 @@ impl Changes {
                     (setting(conf, "# parent"), setting(conf, "# mac"))
                     && Path::new("/sys/class/net").join(iface).exists()
                 {
-                    radio::remove_secondary(iface, mac)?;
+                    radio::remove_secondary(iface, mac, false)?;
                     self.removed
                         .push((parent.into(), iface.clone(), mac.into()));
                 }
@@ -209,7 +209,7 @@ impl Changes {
             ok &= systemctl(if active { "restart" } else { "stop" }, &name).is_ok();
         }
         for (iface, mac) in self.created {
-            ok &= radio::remove_secondary(&iface, &mac).is_ok();
+            ok &= radio::remove_secondary(&iface, &mac, true).is_ok();
         }
         ok
     }
