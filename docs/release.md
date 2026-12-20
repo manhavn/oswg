@@ -1,10 +1,10 @@
-# Local release workflow
+# GitHub Releases
 
-1. Update workspace version and changelog.
-2. Run `mise run fmt`, `mise run check`, `mise run test`, and `mise run lint`.
-3. Install rustup, Zig and cargo-zigbuild. Run `./scripts/build-all.sh` or `mise run build-all`. The optional argument `v0.1.1` checks the CLI version; it does not relabel the binary.
-4. For version `0.1.1`, verify with `(cd dist/releases/v0.1.1 && sha256sum -c SHA256SUMS)`.
-5. Manually upload `SHA256SUMS` and all four `.tar.gz` files in that directory to GitHub Releases under tag `v0.1.1`. No `gh` or CI job is required.
-6. After publication, run `mise use -g github:manhavn/oswg@0.1.1` and `mise exec -- oswg version`. See the [GitHub backend](https://mise.jdx.dev/dev-tools/backends/github.html) for asset selection and [system installs](https://mise.jdx.dev/dev-tools/system-installs.html) for shared shims.
+1. Update the workspace version in `Cargo.toml`, refresh `Cargo.lock` with `cargo check --workspace`, and commit the changes.
+2. Tag the commit (for example, `git tag -a v0.1.1 -m 'OSWG v0.1.1'`) and push with `git push --atomic origin main v0.1.1`.
+3. Check **Actions → CI and release**. After formatting, Clippy and tests pass, the tag must match the CLI version. GitHub Actions builds Linux amd64 and arm64 for GNU and musl, verifies `SHA256SUMS` and publishes the four archives and checksums. Rerunning the release job replaces matching assets.
+4. After publication, run `mise use -g github:manhavn/oswg@0.1.1` and `mise exec -- oswg version`.
 
-No GitHub Actions or remote build is used. Keep the signing private key offline. A future OTA client must verify a detached signature against a public key embedded in the installed device image before executing an update.
+To build locally without publishing, install Rust/rustup, Zig and cargo-zigbuild, then run `./scripts/build-all.sh v0.1.1` and `(cd dist/releases/v0.1.1 && sha256sum -c SHA256SUMS)`.
+
+Keep the signing private key offline. Checksums are not signatures.

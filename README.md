@@ -95,7 +95,9 @@ Use an SSH tunnel (`ssh -N -L 18080:127.0.0.1:8080 root@192.168.110.4`) and open
 
 The dashboard shows live AP and station status. Saving a changed SSID, channel or password briefly interrupts Wi-Fi; leave the password empty to keep it. If you change the network name or password, reconnect with the new settings. Keep Ethernet access available. Use **Đổi khóa** to change the admin key (8–64 printable ASCII characters, no spaces). All sessions must sign in again. This does not restart Wi-Fi.
 
-## Local build and release (no CI)
+## Build and release
+
+GitHub Actions checks pull requests and pushes to `main`. Push a matching `vX.Y.Z` tag to build and publish all four Linux archives and `SHA256SUMS` automatically.
 
 Build the four Linux GitHub assets with Rust/rustup, Zig and cargo-zigbuild:
 
@@ -105,7 +107,7 @@ mise install zig cargo-zigbuild
 # equivalent: mise run build-all
 ```
 
-Upload the four `.tar.gz` files and `SHA256SUMS` from `dist/releases/v<VERSION>/` to the matching `v<VERSION>` release on `manhavn/oswg`. The script reads the CLI package version, builds x86_64 (amd64) and aarch64 (arm64) for GNU and musl, and never publishes. See [release instructions](docs/release.md).
+Local builds write four `.tar.gz` files and `SHA256SUMS` to `dist/releases/v<VERSION>/` without publishing. See [release instructions](docs/release.md).
 
 Native build:
 
