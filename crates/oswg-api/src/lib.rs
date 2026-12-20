@@ -1,7 +1,10 @@
+mod manage;
+
 use axum::{
     Json, Router,
-    extract::State,
+    extract::{DefaultBodyLimit, State},
     http::{StatusCode, header},
+    middleware,
     response::{Html, IntoResponse},
     routing::get,
 };
@@ -11,16 +14,28 @@ use std::sync::Arc;
 #[derive(Clone)]
 struct AppState {
     config: Arc<Config>,
+    management: Arc<manage::Management>,
 }
 
 pub async fn serve(host: &str, port: u16) -> anyhow::Result<()> {
     let config = Arc::new(Config::load()?);
-    let state = AppState { config };
+    let state = AppState {
+        config,
+        management: Arc::new(manage::Management::load()?),
+    };
     let app = Router::new()
+        .route("/api/v1/system", get(system))
+        .route("/api/v1/admin/key", axum::routing::put(manage::rotate))
+        .route("/api/v1/diagnostics", get(diag))
+        .route("/api/v1/wifi", get(manage::status).put(manage::apply))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            manage::authorize,
+        ))
         .route("/", get(index))
         .route("/api/v1/health", get(health))
-        .route("/api/v1/system", get(system))
-        .route("/api/v1/diagnostics", get(diag))
+        .layer(DefaultBodyLimit::max(2048))
+        .layer(middleware::from_fn(manage::secure_response))
         .with_state(state);
     let addr = format!("{}:{}", host, port);
     let listener = tokio::net::TcpListener::bind(&addr).await?;

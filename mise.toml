@@ -24,5 +24,9 @@ run = "cargo fmt --all --check"
 [tasks.build]
 run = "cargo build --workspace --release"
 
+[tasks.build-all]
+description = "Package Linux amd64/arm64 releases for glibc and musl"
+run = "./scripts/build-all.sh"
+
 [tasks.build-arm64]
 run = "MISE_ACTIVATE_AGGRESSIVE=1 mise exec zig cargo-zigbuild -- cargo zigbuild -p oswg-cli --release --target aarch64-unknown-linux-gnu"

@@ -1,0 +1,15 @@
+[Unit]
+Description=OSWG auxiliary access point on %i
+BindsTo=sys-subsystem-net-devices-%i.device
+After=sys-subsystem-net-devices-%i.device network.target
+ConditionFileNotEmpty=/run/oswg-wifi/%i.conf
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/hostapd /run/oswg-wifi/%i.conf
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes

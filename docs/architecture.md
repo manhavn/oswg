@@ -6,7 +6,7 @@ M0 uses a small Rust workspace:
 - `oswg-api`: Axum server and embedded static CMS.
 - `oswg-cli`: Clap commands and systemd integration.
 
-The CLI and web interface call the same core model. Network changes are deliberately absent in M0. Later, Linux operations should be implemented through typed adapters rather than arbitrary shell execution.
+The authenticated dashboard manages Wi-Fi on an existing bridge. `oswg wifi reconcile` manages auxiliary hostapd services. The primary AP remains under the distribution's hostapd service.
 
 ## Network design target
 
@@ -14,4 +14,4 @@ Intended topology: upstream router -> Ethernet `eth0` -> Linux bridge `br0` -> W
 
 ## Privilege boundary
 
-M0 service currently uses root for simplicity, but the HTTP listener binds loopback only and exposes read-only endpoints. Before remote administration or network mutation, split the web process from a narrow privileged helper, add authentication/authorization, and restrict helper operations to explicit typed requests.
+The loopback HTTP service runs as `oswg` and reads the root-owned admin key on each protected request. Systemd restricts the privileged helper socket to `oswg` and root. Each helper receives one status, apply or key rotation request on stdin and returns JSON on stdout. The browser cannot choose commands, network interfaces or files.

@@ -1,0 +1,10 @@
+[Unit]
+Description=OSWG wireless discovery at boot and after late driver initialization
+
+[Timer]
+OnBootSec=10s
+OnUnitInactiveSec=1min
+AccuracySec=2s
+
+[Install]
+WantedBy=timers.target

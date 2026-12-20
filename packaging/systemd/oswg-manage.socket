@@ -1,0 +1,14 @@
+[Unit]
+Description=OSWG Wi-Fi management socket
+
+[Socket]
+ListenStream=/run/oswg-manage.sock
+SocketUser=root
+SocketGroup=oswg
+SocketMode=0660
+Accept=yes
+MaxConnections=4
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

@@ -2,7 +2,7 @@
 
 Rust-first Linux network appliance for Orange Pi and other Linux SBCs.
 
-**M0 / v0.1.0 scaffold:** CLI, read-only diagnostics, Axum API, embedded dashboard, TOML configuration, systemd unit generation, and local release scripts. Wi-Fi/bridge mutation and OTA installation are intentionally not implemented yet.
+OSWG includes an authenticated Wi-Fi dashboard, CLI diagnostics, and an optional systemd helper for hot-plug Wi-Fi radios. Initial bridge migration and OTA installation are not automated.
 
 ## Current target
 
@@ -27,7 +27,7 @@ cargo run -p oswg-cli -- doctor
 cargo run -p oswg-cli -- serve
 ```
 
-Open http://127.0.0.1:8080.
+Open http://127.0.0.1:8080. Without the management service and credentials, only the login page and health endpoint are available.
 
 ## Configuration
 
@@ -47,13 +47,65 @@ oswg service status
 oswg service uninstall
 ```
 
-The `service install` command writes `/etc/systemd/system/oswg.service` and enables it. Run it with sudo. The service currently runs as root for the initial appliance scaffold; before enabling network mutation in a later milestone, privileged operations will be isolated behind a narrow allowlisted helper and the web/API process will run unprivileged.
+The `service install` command writes `/etc/systemd/system/oswg.service` and enables it. Run it as root. For the management dashboard, complete the web setup below before starting the service.
 
 ### Mise and systemd
 
-When installed through mise, `--mode auto` prefers the `oswg` shim found on PATH and records its absolute path. It also writes the invoking user's HOME and mise-aware PATH into the unit. For production deployments, prefer the standalone release binary. Do not remove or upgrade a mise installation while a systemd unit still points to its shim.
+After uploading the release, install the CLI for your account with `mise use -g github:manhavn/oswg@latest`. To select musl explicitly on a glibc host, use `mise use -g 'github:manhavn/oswg[libc=musl]@latest'`.
+
+For systemd (250+), use a **system install**, not a shim under a personal home directory. Install the mise executable system-wide first (for example `/usr/local/bin/mise`). Add the following entry to the `[tools]` section of `/etc/mise/config.toml`, pinning the version you published:
+
+```toml
+[tools]
+"github:manhavn/oswg" = "0.1.1"
+```
+
+```sh
+mise install --system github:manhavn/oswg@0.1.1
+mise reshim --system
+sudo /usr/local/share/mise/shims/oswg service install --mode auto
+```
+
+`auto` uses systemd's `ExecSearchPath` to prefer `/usr/local/share/mise/shims/oswg` over `/usr/local/bin/oswg` at startup. The Wi-Fi helper units use the same search order. A missing shim falls back to the standalone install; a broken or unconfigured shim fails rather than downloading tools at boot. `--mode mise` requires the system shim. `--mode standalone` pins the web service to the current executable. Reinstall existing units to pick up the new search order. User shims are not trusted for root services and are hidden by `ProtectHome`.
+
+## Plug & play Wi-Fi (Linux, systemd)
+
+`oswg wifi status` reports each Wi-Fi interface, chipset ID, driver, AP support and usable channels. A kernel driver and firmware must already expose a wireless interface. The helper does not install drivers.
+
+Start with a working WPA2-PSK/CCMP `hostapd.service` on the primary adapter, using `/etc/hostapd/hostapd.conf` (root-only, single SSID, `wpa_passphrase` or `wpa_psk`, country code, bridge). Set `[wifi] enabled = true`, `interface` to the primary name and `[network] mode = "bridge"` with the same bridge in `/etc/oswg/gateway.toml`. Keep the primary service bound to its device for unplug/replug. Leave spare radios unmanaged and down; enabling this feature authorizes OSWG to bridge idle Wi-Fi adapters to the LAN.
+
+From the extracted archive (or the system mise installation directory), with the system shim or `/usr/local/bin/oswg` installed, run as root:
+
+```sh
+install -m 0644 packaging/systemd/oswg-{wifi.service,wifi.timer,radio@.service} /etc/systemd/system/
+install -m 0644 packaging/udev/80-oswg-wifi.rules /etc/udev/rules.d/
+systemctl daemon-reload
+udevadm control --reload-rules
+systemctl enable --now oswg-wifi.timer
+systemctl start oswg-wifi.service
+```
+
+OSWG reserves the primary radio for its existing service, prefers a separate 5 GHz AP, and fills a missing 2.4 GHz band when possible. It uses one channel per physical radio, skipping disabled, no-IR and DFS channels. Each extra AP runs as `oswg-radio@<interface>.service` with the primary SSID and credentials. Unplugging it does not restart the primary AP. Device events trigger discovery; the timer also handles delayed driver readiness and changed credentials. Check `journalctl -u oswg-wifi.service` and `hostapd_cli -i <interface> status`. Set `[wifi] enabled = false` and start `oswg-wifi.service` to stop auxiliary APs; manage the primary with `hostapd.service`.
+
+## Wi-Fi web management
+
+On a configured bridge with the primary AP and plug & play installed as above, run `sudo sh packaging/web/install.sh`. This installs the management socket, starts the web service under the `oswg` account and generates a separate admin key on first install. The key is not the Wi-Fi password.
+
+Use an SSH tunnel (`ssh -N -L 18080:127.0.0.1:8080 root@192.168.110.4`) and open http://127.0.0.1:18080. Retrieve the key with `ssh root@192.168.110.4 'cat /etc/oswg/admin.token'`. For LAN access use a TLS reverse proxy restricted to your management subnet and verify its certificate before entering the key. Never forward the HTTP listener directly to the LAN.
+
+The dashboard shows live AP and station status. Saving a changed SSID, channel or password briefly interrupts Wi-Fi; leave the password empty to keep it. If you change the network name or password, reconnect with the new settings. Keep Ethernet access available. Use **Đổi khóa** to change the admin key (8–64 printable ASCII characters, no spaces). All sessions must sign in again. This does not restart Wi-Fi.
 
 ## Local build and release (no CI)
+
+Build the four Linux GitHub assets with Rust/rustup, Zig and cargo-zigbuild:
+
+```sh
+mise install zig cargo-zigbuild
+./scripts/build-all.sh
+# equivalent: mise run build-all
+```
+
+Upload the four `.tar.gz` files and `SHA256SUMS` from `dist/releases/v<VERSION>/` to the matching `v<VERSION>` release on `manhavn/oswg`. The script reads the CLI package version, builds x86_64 (amd64) and aarch64 (arm64) for GNU and musl, and never publishes. See [release instructions](docs/release.md).
 
 Native build:
 
@@ -70,20 +122,12 @@ rustup target add aarch64-unknown-linux-gnu
 # or: mise run build-arm64
 ```
 
-Package and publish manually:
-
-```sh
-./scripts/package-release.sh 0.1.0
-./scripts/release.sh 0.1.0
-```
-
-`gh` must be installed and authenticated for publishing. The release script does not build; it uploads artifacts produced by the packaging script.
+To package just one target, run `./scripts/package-release.sh 0.1.1 aarch64-unknown-linux-gnu` after building it. The separate `release.sh` command publishes a **single** archive via `gh`; do not run it for manual multi-platform uploads.
 
 ## Security and networking notes
 
-- The HTTP server binds to `127.0.0.1` by default. Do not expose it to a LAN or the Internet until authentication, CSRF protections, and authorization are implemented.
-- M0 endpoints are read-only. No command endpoint executes shell commands.
-- Do not bridge `eth0` yet. Your current SSH address is assigned to `eth0`; a bridge migration can disconnect remote access. We will implement a validated, timed rollback before changing network configuration.
+- Keep the HTTP listener on `127.0.0.1`. API requests other than health require a bearer key. No endpoint accepts shell commands.
+- The helper never migrates Ethernet. Moving SSH from `eth0` to a bridge requires a separate migration with timed rollback.
 - In AP bridge mode, the upstream router should provide DHCP. Do not run a second DHCP server on OSWG.
 - Wi-Fi four-address/WDS bridging support depends on the actual chipset, driver, and client compatibility. Hardware must be identified before implementing the production bridge path.
 - OTA is a planned milestone only. Release assets will require signature verification against a pinned public key before installation.

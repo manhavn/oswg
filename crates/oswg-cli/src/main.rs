@@ -1,11 +1,9 @@
+mod wifi;
+
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use oswg_core::{Config, diagnostics};
-use std::{
-    env, fs,
-    path::PathBuf,
-    process::{Command, Stdio},
-};
+use std::{env, fs, path::Path, process::Command};
 
 #[derive(Parser)]
 #[command(name = "oswg", version, about = "OS-WiFi Gateway management CLI")]
@@ -18,6 +16,11 @@ enum Commands {
     Version,
     Info,
     Doctor,
+    /// Inspect radios or reconcile auxiliary access points.
+    Wifi {
+        #[command(subcommand)]
+        command: wifi::Action,
+    },
     Serve {
         #[arg(long, default_value = "127.0.0.1")]
         host: String,
@@ -83,6 +86,7 @@ async fn main() -> Result<()> {
                 );
             }
         }
+        Commands::Wifi { command } => wifi::run(command)?,
         Commands::Serve { host, port } => oswg_api::serve(&host, port).await?,
         Commands::Config {
             command: ConfigCommand::Show,
@@ -115,101 +119,67 @@ fn service_command(command: ServiceCommand) -> Result<()> {
     Ok(())
 }
 
+const SYSTEM_SHIM: &str = "/usr/local/share/mise/shims/oswg";
+
 fn install_service(mode: InstallMode) -> Result<()> {
     require_root()?;
-    let exe = resolve_executable(mode)?;
-    let home = env::var("SUDO_USER")
-        .ok()
-        .and_then(|u| lookup_home(&u))
-        .or_else(|| env::var("HOME").ok())
-        .unwrap_or_else(|| "/root".into());
-    let path = env::var("PATH")
-        .unwrap_or_else(|_| "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin".into());
-    let unit = format!(
-        "[Unit]
-Description=OS-WiFi Gateway
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-ExecStart={} serve --host 127.0.0.1 --port 8080
-Restart=on-failure
-RestartSec=3
-Environment=HOME={}
-Environment=PATH={}
-Environment=RUST_LOG=info
-WorkingDirectory=/var/lib/oswg
-
-[Install]
-WantedBy=multi-user.target
-",
-        systemd_escape(exe.to_string_lossy().as_ref()),
-        systemd_escape(&home),
-        systemd_escape(&path)
+    let current = env::current_exe().context("resolve current executable")?;
+    use std::os::unix::fs::PermissionsExt;
+    let has_shim =
+        fs::metadata(SYSTEM_SHIM).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
+    let exe = service_executable(mode, &current, has_shim)?;
+    let unit = include_str!("../../../packaging/systemd/oswg.service").replace(
+        "ExecStart=oswg ",
+        &format!("ExecStart={} ", systemd_escape(exe)),
     );
     fs::create_dir_all("/var/lib/oswg")?;
     fs::create_dir_all("/etc/oswg")?;
     fs::write("/etc/systemd/system/oswg.service", unit)?;
     systemctl(&["daemon-reload"])?;
     systemctl(&["enable", "oswg.service"])?;
-    println!("Installed oswg.service using {}", exe.display());
+    println!("Installed oswg.service using {exe}");
     println!("Start with: sudo systemctl start oswg");
     Ok(())
 }
 
-fn resolve_executable(mode: InstallMode) -> Result<PathBuf> {
-    let current = env::current_exe().context("resolve current executable")?;
-    let home = env::var("SUDO_USER")
-        .ok()
-        .and_then(|u| lookup_home(&u))
-        .or_else(|| env::var("HOME").ok())
-        .unwrap_or_default();
-    let mise_shim = if home.is_empty() {
-        None
-    } else {
-        let candidate = PathBuf::from(&home).join(".local/share/mise/shims/oswg");
-        candidate.is_file().then_some(candidate)
-    };
-    let path_oswg = find_in_path("oswg");
-    let shim =
-        mise_shim.or_else(|| path_oswg.filter(|p| p.to_string_lossy().contains("mise/shims")));
+// Privileged helpers must not resolve executables through the invoking user's PATH.
+// In auto mode systemd searches the system shim directory first on every start.
+fn service_executable(mode: InstallMode, current: &Path, has_shim: bool) -> Result<&str> {
     match mode {
-        InstallMode::Standalone => Ok(current),
-        InstallMode::Mise => shim.ok_or_else(|| {
-            anyhow::anyhow!(
-                "mise shim not found; install oswg through mise or use --mode standalone"
-            )
-        }),
-        InstallMode::Auto => Ok(shim.unwrap_or(current)),
+        InstallMode::Mise if has_shim => Ok(SYSTEM_SHIM),
+        InstallMode::Mise => {
+            bail!("missing system mise shim; run mise install --system and mise reshim --system")
+        }
+        InstallMode::Auto if has_shim || current == Path::new("/usr/local/bin/oswg") => Ok("oswg"),
+        InstallMode::Auto | InstallMode::Standalone => {
+            current.to_str().context("non-UTF-8 executable path")
+        }
     }
 }
-fn find_in_path(name: &str) -> Option<PathBuf> {
-    let output = Command::new("which")
-        .arg(name)
-        .stdout(Stdio::piped())
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let s = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if s.is_empty() {
-        None
-    } else {
-        Some(PathBuf::from(s))
+
+#[test]
+fn service_selection_respects_explicit_mode_and_missing_shims() {
+    let binary = Path::new("/opt/oswg/bin/oswg");
+    assert_eq!(
+        service_executable(InstallMode::Auto, binary, true).unwrap(),
+        "oswg"
+    );
+    assert_eq!(
+        service_executable(InstallMode::Mise, binary, true).unwrap(),
+        SYSTEM_SHIM
+    );
+    assert!(service_executable(InstallMode::Mise, binary, false).is_err());
+    for (mode, shim) in [(InstallMode::Standalone, true), (InstallMode::Auto, false)] {
+        assert_eq!(
+            service_executable(mode, binary, shim).unwrap(),
+            "/opt/oswg/bin/oswg"
+        );
     }
 }
-fn lookup_home(user: &str) -> Option<String> {
-    let out = Command::new("getent")
-        .args(["passwd", user])
-        .output()
-        .ok()?;
-    let line = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    line.split(':').nth(5).map(str::to_string)
-}
+
 fn systemd_escape(s: &str) -> String {
     s.replace('\\', "\\\\")
+        .replace('%', "%%")
         .replace(' ', "\\x20")
         .replace(['\r', '\n'], "")
 }

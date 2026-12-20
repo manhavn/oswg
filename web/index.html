@@ -1,52 +1,705 @@
 <!doctype html>
-<html lang="en">
+<html lang="vi">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>OSWG - Gateway</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quản lý Wi-Fi · OSWG</title>
   <style>
-    :root{color-scheme:dark;--bg:#0b1220;--panel:#121d30;--line:#263650;--muted:#9aabc3;--text:#eef4ff;--blue:#60a5fa;--green:#34d399}
-    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,-apple-system,Segoe UI,sans-serif}
-    header{padding:22px 28px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;background:#101a2b}
-    .brand{font-size:20px;font-weight:750;letter-spacing:.04em}.brand span{color:var(--blue)}.status{color:var(--green);font-size:13px}
-    main{max-width:1120px;margin:28px auto;padding:0 20px}.eyebrow{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.12em}
-    h1{font-size:28px;margin:7px 0 22px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
-    .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}.label{color:var(--muted);font-size:13px}.value{font-size:21px;font-weight:650;margin-top:8px}.sub{font-size:12px;color:var(--muted);margin-top:5px}
-    .section{margin-top:24px}.section h2{font-size:16px}.row{display:flex;justify-content:space-between;gap:16px;padding:13px 0;border-top:1px solid var(--line)}
-    code{color:#bfdbfe;background:#0b1424;padding:3px 6px;border-radius:5px}.pill{font-size:11px;border:1px solid var(--line);border-radius:99px;padding:4px 8px;color:var(--muted)}
-    footer{color:var(--muted);font-size:12px;margin:30px 0}button{background:#1d4ed8;border:0;color:white;border-radius:8px;padding:9px 13px;cursor:pointer}
+    :root {
+      --ink: #13213b; --muted: #586a83; --line: #e0e7f1; --blue: #2457df;
+      --pale: #edf3ff; --green: #087858; --gap: 20px; --pad: 24px;
+      font: 15px/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif;
+      color: var(--ink); background: #f3f6fb;
+    }
+    * { box-sizing: border-box }
+    [hidden] { display: none !important }
+    .defs { position: absolute; width: 0; height: 0 }
+    body, h1, h2, p, dl, dd { margin: 0 }
+    h1, h2, dd { line-height: 1.25; letter-spacing: -.03em }
+    h1 { font-size: 29px } h2 { font-size: 18px }
+    small, .hint { font-size: 13px; color: var(--muted) }
+    code { font: 13px/1.7 ui-monospace, 'Liberation Mono', monospace }
+    svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+    button, input, select { font: inherit; color: inherit }
+    button, .row, .section-title, .brand { display: flex; align-items: center; gap: 10px }
+    .between { justify-content: space-between }
+    .stack { display: grid; gap: var(--gap); min-width: 0 }
+    button {
+      justify-content: center; border: 1px solid var(--line); background: #fff; border-radius: 10px;
+      min-height: 40px; padding: 8px 15px; font-size: 14px; font-weight: 600; cursor: pointer;
+      transition: background .15s, border-color .15s, box-shadow .15s;
+    }
+    button:hover:enabled { background: #f4f7fd; border-color: #c5d2e6 }
+    button:disabled { cursor: default; opacity: .6 }
+    .primary { background: var(--blue); border: none; color: white; min-height: 46px; box-shadow: 0 3px 6px #154abc24 }
+    .primary:hover:enabled { background: #1546c5 }
+    .primary:disabled { box-shadow: none }
+    .icon-button { padding: 0; min-width: 40px; border: none; color: var(--muted); background: transparent }
+    :focus-visible { outline: 3px solid #7bafff; outline-offset: 2px }
+    .tile, .logo { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 11px; background: var(--pale); color: var(--blue) }
+    .logo { width: 39px; height: 39px; background: var(--blue); color: white }
+    .logo svg { width: 26px; height: 26px; stroke-width: 2.1 }
+    .brand { font-size: 21px; font-weight: 800; letter-spacing: -.045em }
+    .panel, dialog { background: white; border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 3px 8px #18386e05, 0 1px 2px #18386e04 }
+    .blue-panel { color: white; position: relative; isolation: isolate; overflow: hidden; background: radial-gradient(ellipse at 85% 70%, #307eff, transparent 57%), linear-gradient(120deg,#142e86,#204fd9 70%,#3840d6) }
+    .blue-panel::before {
+      content: ''; position: absolute; inset: 0; z-index: -2; opacity: .2;
+      background-image: radial-gradient(circle, #bbdcff 1px, transparent 1.2px); background-size: 18px 18px;
+      mask-image: linear-gradient(100deg, transparent 20%, black);
+    }
+    .art { width: 100%; height: auto; stroke: none; pointer-events: none }
+    .notice { background: #fff1f0; color: #a32b27; padding: 11px 14px; border-radius: 10px; font-size: 14px; overflow-wrap: anywhere }
+    .notice:empty { display: none }
+    .success { background: #e5f9f1; color: var(--green) }
+    .spinning { animation: spin 1s linear infinite }
+    @keyframes spin { to { transform: rotate(360deg) } }
+    @media (prefers-reduced-motion: reduce) { .spinning { animation: none } }
+
+    /* Sign-in */
+    #signin { min-height: 100vh; min-height: 100svh; display: grid; place-items: center; padding: 24px; background: radial-gradient(ellipse at 20% 90%, #e1ebff, transparent 60%) }
+    .login-card { width: min(940px, 100%); display: grid; grid-template-columns: .9fr 1.1fr; overflow: hidden; border: 0; border-radius: 24px; box-shadow: 0 24px 70px #20366c1a, 0 2px 5px #20366c0d }
+    .welcome { display: flex; flex-direction: column; justify-content: space-between; padding: 38px }
+    .welcome .logo { background: white; color: var(--blue) }
+    .welcome .art { margin: 0 -10%; width: 120% }
+    .welcome p { margin-top: 10px; color: #e2edff }
+    #login { align-self: center; gap: 24px; padding: 48px }
+    #login h2 { font-size: 27px; margin-bottom: 8px }
+    #login p { color: var(--muted) }
+    .instructions { padding-top: 20px; border-top: 1px solid var(--line) }
+    .command { margin-top: 10px; gap: 4px; background: #f2f5fa; padding: 10px 8px 10px 14px; border-radius: 10px }
+    .command code { user-select: all; overflow-wrap: anywhere }
+
+    /* Gateway and current network */
+    .wrap { width: min(1140px, 100% - 64px); margin-inline: auto }
+    header { background: white; border-bottom: 1px solid var(--line) }
+    header .wrap { min-height: 76px }
+    .product, #logout { margin-left: 10px; padding-left: 20px; border-left: 1px solid var(--line); color: var(--muted) }
+    #logout { background: none; border-width: 0 0 0 1px; border-radius: 0; padding-block: 0; min-height: 32px; padding-right: 0 }
+    #logout:hover { background: none; color: var(--blue) }
+    .gateway { min-width: 0; font-size: 14px; line-height: 1.35; overflow-wrap: anywhere }
+    .gateway > svg { color: var(--muted) }
+    .gateway small { display: block; font-variant-numeric: tabular-nums }
+    main { padding-block: 32px }
+    .heading { margin-bottom: 4px }
+    #updated { font-variant-numeric: tabular-nums; margin-right: 6px }
+    .columns { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(345px, 1fr); gap: var(--gap); align-items: start }
+    .overview { grid-template-rows: 1fr auto; align-self: stretch }
+    .hero { min-height: 224px; padding: 26px 30px; display: flex; flex-direction: column; justify-content: space-between; gap: 24px; border-radius: 18px; box-shadow: 0 6px 14px #174cc51c }
+    .hero .art { position: absolute; width: 52%; max-width: 380px; top: 50%; right: -2%; transform: translateY(-50%); z-index: -1 }
+    #network-name { font-size: clamp(26px, 2.5vw, 34px); margin-top: 12px; width: 63%; overflow-wrap: anywhere; white-space: pre-wrap }
+    .status, .badge, .count { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; line-height: 1.5; font-weight: 600; padding: 4px 10px; border-radius: 30px; white-space: nowrap }
+    .status { background: #eff2f6; color: var(--muted) }
+    .status::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor }
+    .status.active { color: var(--green); background: #e4faf1 }
+    .hero .status { color: white; background: #ffffff24; border: 1px solid #ffffff26 }
+    .hero .active::before { background: #6bffca; box-shadow: 0 0 0 3px #76ffca22 }
+    .hero dl { display: flex; gap: clamp(14px,1.7vw,24px); max-width: 68%; flex-wrap: wrap }
+    .hero dl div + div { padding-left: clamp(14px,1.7vw,24px); border-left: 1px solid #ffffff40 }
+    .hero dt { color: #deebff; font-size: 13px }
+    .hero dd { font-size: 23px; font-weight: 650; margin-top: 3px; overflow-wrap: anywhere }
+    .section-title { padding: 20px var(--pad) }
+    .count, .badge { color: var(--blue); background: var(--pale) }
+    .badge { padding: 2px 8px; border-radius: 6px }
+    .radio { border-top: 1px solid var(--line); padding: 18px var(--pad); overflow-wrap: anywhere }
+    .radio-name { flex-wrap: wrap; gap: 6px 10px }
+    .hardware { margin-top: 4px; display: block }
+    .radio-stats { flex-wrap: wrap; gap: 6px 20px; margin-top: 16px; font-size: 14px }
+    .radio-stats .row { gap: 6px }
+    .radio-stats svg { width: 17px; height: 17px; color: var(--muted) }
+    .radio-stats .associated { margin-left: auto }
+
+    /* Configuration */
+    label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 7px }
+    input, select { width: 100%; min-width: 0; padding: 10px 13px; border: 1px solid #cfd9e7; border-radius: 10px; height: 46px; background: white; box-shadow: 0 1px 3px #1b2a4805 }
+    input::placeholder { color: #75849c; font-size: 14px }
+    select { cursor: pointer }
+    .password { position: relative }
+    .password input { padding-right: 48px }
+    .password button { position: absolute; right: 4px; top: 3px }
+    .settings { align-self: stretch; padding: var(--pad); display: flex; flex-direction: column; gap: var(--gap) }
+    .settings .section-title { padding: 0 }
+    .settings .actions { margin-top: auto; gap: 12px }
+    .settings .hint { display: block; margin-top: 6px }
+    .settings .primary { flex: 1 }
+    dialog { width: min(430px, 100% - 32px); padding: var(--pad); color: var(--ink) }
+    dialog::backdrop { background: #08173985; backdrop-filter: blur(3px) }
+    dialog p { margin-block: 16px 22px; color: var(--muted) }
+    dialog .row:last-child { justify-content: flex-end }
+    dialog button { min-height: 46px }
+
+    /* Connected devices */
+    .clients { overflow: hidden }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; font-variant-numeric: tabular-nums }
+    th, td { border-top: 1px solid var(--line); padding: 16px var(--pad); overflow-wrap: anywhere }
+    th { font-size: 13px; font-weight: 550; color: var(--muted); background: #f8fafe; padding-block: 12px }
+    td:first-child { font: 600 14px ui-monospace, 'Liberation Mono', monospace }
+    .signal { white-space: nowrap; gap: 7px }
+    .bars { display: inline-flex; align-items: end; gap: 2px; height: 15px }
+    .bars i { width: 3px; border-radius: 2px; background: #dce4ee }
+    .bars i:nth-child(1) { height: 30% } .bars i:nth-child(2) { height: 55% }
+    .bars i:nth-child(3) { height: 78% } .bars i:nth-child(4) { height: 100% }
+    .bars .lit { background: #10a478 }
+    .empty { display: grid; justify-items: center; gap: 8px; color: var(--muted); border-top: 1px solid var(--line); padding: 24px; text-align: center; font-size: 14px }
+    .empty svg { width: 32px; height: 32px; stroke-width: 1.4; color: #7f93b0 }
+    footer { text-align: center; font-size: 13px; color: var(--muted) }
+
+    @media (max-width: 1040px) {
+      :root { --pad: 20px; --gap: 16px }
+      .wrap { width: calc(100% - 40px) }
+      .hero { padding: 24px }
+      .hero .art { right: -5% }
+      .hero dl { max-width: 80% }
+      .hero dl div + div { padding-left: 12px }
+      th, td { padding-inline: 14px }
+      #login, .welcome { padding: 32px }
+    }
+    @media (max-width: 850px) {
+      .columns { grid-template-columns: 100% }
+      .hero .art { right: 0; max-width: 315px }
+      #updated, .product { display: none }
+      .wrap { max-width: 680px }
+      .login-card { grid-template-columns: 100%; max-width: 480px }
+      .welcome { min-height: 145px; padding: 24px 30px }
+      .welcome .art { position: absolute; margin: 0; width: 48%; top: 50%; right: -2%; transform: translateY(-50%); z-index: -1 }
+      .welcome p { display: none }
+      .welcome h1 { font-size: 23px }
+      table, tbody { display: block }
+      thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden }
+      tbody tr { display: grid; gap: 10px; border-top: 1px solid var(--line); padding: 18px var(--pad) }
+      td { border: 0; padding: 0; display: flex; align-items: center; gap: 12px; justify-content: space-between; text-align: right }
+      td::before { content: attr(data-label); font: 13px system-ui,sans-serif; color: var(--muted); flex: none }
+    }
+    @media (max-width: 560px) {
+      :root { --pad: 17px }
+      input, select { font-size: 16px }
+      #signin { padding: 14px }
+      #login { padding: 24px 20px; gap: 20px }
+      .welcome { padding: 20px; min-height: 122px }
+      .welcome h1, #login h2, h1 { font-size: 22px }
+      .wrap { width: calc(100% - 28px) }
+      .brand { font-size: 18px; gap: 7px }
+      .logo { width: 34px; height: 34px }
+      header .wrap { min-height: 64px }
+      .gateway > svg, #logout span { display: none }
+      .gateway { font-size: 13px; text-align: right }
+      #logout { padding-left: 12px; margin-left: 2px; min-height: 38px }
+      main { padding-block: 20px }
+      #refresh { padding: 7px 10px; gap: 6px; font-size: 13px }
+      .hero { padding: 20px; min-height: 200px; gap: 32px }
+      .hero .art { top: 34%; right: -4%; max-width: 220px }
+      #network-name { width: 58%; font-size: 23px }
+      .hero dl { max-width: none; justify-content: space-between; gap: 10px }
+      .hero dd { font-size: 20px }
+      .hero dt { font-size: 12px }
+      .section-title { padding-block: 16px }
+      h2 { font-size: 17px }
+      .radio-stats { gap: 10px; font-size: 13px }
+      .radio-stats .associated { margin-left: 0 }
+      .radio > .row:first-child { align-items: start; flex-wrap: wrap }
+    }
   </style>
 </head>
 <body>
-<header><div class="brand"><span>OS</span>WG <small style="color:#9aabc3;font-weight:400">Gateway</small></div><div class="status">● API connected</div></header>
-<main>
-  <div class="eyebrow">Network appliance / overview</div><h1>Gateway dashboard</h1>
-  <section class="grid">
-    <article class="card"><div class="label">Device</div><div class="value" id="hostname">Loading...</div><div class="sub" id="arch">System information</div></article>
-    <article class="card"><div class="label">Uplink</div><div class="value" id="uplink">Ethernet</div><div class="sub">Configured interface</div></article>
-    <article class="card"><div class="label">Network mode</div><div class="value" id="mode">Bridge</div><div class="sub" id="bridge">Bridge interface</div></article>
-    <article class="card"><div class="label">Wi-Fi AP</div><div class="value" id="wifi">Disabled</div><div class="sub">Waiting for compatible radio</div></article>
-  </section>
-  <section class="section card"><div style="display:flex;justify-content:space-between;align-items:center"><h2>System diagnostics</h2><button onclick="loadData()">Refresh</button></div><div id="checks"><div class="row">Loading diagnostics...</div></div></section>
-  <section class="section card"><h2>Next configuration stages</h2>
-    <div class="row"><span>Wi-Fi chipset detection</span><span class="pill">Pending hardware</span></div>
-    <div class="row"><span>AP capability validation</span><span class="pill">Pending hardware</span></div>
-    <div class="row"><span>Bridge migration with rollback</span><span class="pill">Not enabled in M0</span></div>
-  </section>
-  <footer>OS-WiFi Gateway · M0 development scaffold · Read-only dashboard</footer>
-</main>
+<svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="wifi" viewBox="0 0 24 24"><path d="M2 8a15 15 0 0 1 20 0M5.5 12a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19.5" r="1.5" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="server" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.5M7 17.5h.5"/></symbol>
+  <symbol id="exit" viewBox="0 0 24 24"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M10 12h11m-4-4 4 4-4 4"/></symbol>
+  <symbol id="refresh-icon" viewBox="0 0 24 24"><path d="M4 10a8.2 8.2 0 0 1 14-4l2 2m0-5v5h-5M20 14A8.2 8.2 0 0 1 6 18l-2-2m0 5v-5h5"/></symbol>
+  <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h3m4 0h11M3 17h11m4 0h3"/><circle cx="8" cy="7" r="2.5"/><circle cx="16" cy="17" r="2.5"/></symbol>
+  <symbol id="visible" viewBox="0 0 24 24"><path d="M2 12q10-15 20 0-10 15-20 0Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="invisible" viewBox="0 0 24 24"><path d="m3 3 18 18M9 5q7-2 13 7-1 2-3 4m-3 2q-8 4-14-6 1-2 4-5m4 3a3 3 0 0 0 4 4"/></symbol>
+  <symbol id="devices" viewBox="0 0 24 24"><rect x="15" y="9" width="7" height="12" rx="1.5"/><path d="M11 16H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v1M9 16v4m-4 0h7M18 18h1"/></symbol>
+  <symbol id="antenna" viewBox="0 0 24 24"><path d="M5 17A10 10 0 0 1 5 3m3 11a6 6 0 0 1 0-8m11-3a10 10 0 0 1 0 14m-3-3a6 6 0 0 0 0-8M8 22l4-11 4 11m-7-3h6"/><circle cx="12" cy="10" r="1.5"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+  <symbol id="copy-icon" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5c0-1-.8-2-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></symbol>
+  <linearGradient id="top" x2=".9" y2=".5"><stop stop-color="#b3d5ff"/><stop offset=".62" stop-color="#fff"/><stop offset="1" stop-color="#e4efff"/></linearGradient>
+  <linearGradient id="edge"><stop stop-color="#b5d5ff"/><stop offset=".53" stop-color="#93baff"/><stop offset=".6" stop-color="#5484e4"/><stop offset="1" stop-color="#8aadff"/></linearGradient>
+  <radialGradient id="glow"><stop stop-color="#95ebff" stop-opacity=".8"/><stop offset="1" stop-color="#4194ff" stop-opacity="0"/></radialGradient>
+  <symbol id="router" viewBox="0 0 360 250">
+    <ellipse cx="180" cy="171" rx="180" ry="76" fill="url(#glow)"/>
+    <g stroke="#a8ebff" stroke-width="1.2"><ellipse cx="180" cy="169" rx="166" ry="66" opacity=".26"/><ellipse cx="180" cy="169" rx="139" ry="54" opacity=".48"/></g>
+    <g fill="#c6f9ff"><circle cx="38" cy="135" r="3"/><circle cx="286" cy="204" r="3"/><circle cx="272" cy="71" r="2"/><circle cx="74" cy="211" r="2"/></g>
+    <path d="m79 170 91-35 110 32-86 42Z" fill="#0c329c" opacity=".33"/>
+    <path d="M79 144v16q0 6 8 9l97 30q10 3 19-1l72-32q6-3 6-9v-15Z" fill="url(#edge)"/>
+    <path d="m86 138 75-28q8-3 19 0l94 26q14 4 2 11l-73 33q-9 4-20 1l-96-30q-16-5-1-13Z" fill="url(#top)" stroke="#fff" stroke-width="2"/>
+    <g fill="#1649a6"><circle cx="101" cy="163" r="3"/><circle cx="112" cy="166.5" r="3"/><circle cx="123" cy="170" r="3"/></g>
+    <g fill="#4bffcf"><circle cx="101" cy="163" r="2"/><circle cx="112" cy="166.5" r="2"/><circle cx="123" cy="170" r="2"/></g>
+    <g stroke="url(#edge)" stroke-width="11"><path d="m110 138-7-80"/><path d="m246 135 7-80"/></g>
+    <g stroke="#f0f7ff" stroke-width="6"><path d="m108 136-7-80"/><path d="m244 133 7-80"/></g>
+    <g stroke="#bdf6ff" stroke-width="9"><path d="M135 65a66 66 0 0 1 88 0" opacity=".55"/><path d="M149 83a45 45 0 0 1 60 0" opacity=".8"/><path d="M164 101a23 23 0 0 1 30 0" stroke="white"/></g>
+    <circle cx="179" cy="119" r="6" fill="white"/>
+  </symbol>
+</svg>
+
+<section id="signin">
+  <div class="login-card panel">
+    <div class="welcome blue-panel">
+      <div class="brand"><span class="logo"><svg aria-hidden="true"><use href="#wifi"/></svg></span>OSWG</div>
+      <svg class="art" viewBox="0 0 360 250" aria-hidden="true"><use href="#router"/></svg>
+      <div><h1>Quản lý Wi-Fi</h1><p>Theo dõi thiết bị kết nối và cấu hình các bộ phát Wi-Fi trên cùng một màn hình.</p></div>
+    </div>
+    <form id="login" class="stack">
+      <div><h2>Đăng nhập</h2><p>Dùng khóa quản trị của OSWG, không phải mật khẩu Wi-Fi.</p></div>
+      <div>
+        <label for="key">Khóa quản trị</label>
+        <div class="password"><input id="key" type="password" autocomplete="current-password" required placeholder="Nhập khóa quản trị" spellcheck="false" autocapitalize="none"><button type="button" class="icon-button" aria-label="Hiện khóa quản trị"><svg aria-hidden="true"><use href="#visible"/></svg></button></div>
+      </div>
+      <div id="login-error" class="notice" role="alert"></div>
+      <button id="enter" class="primary" type="submit"><span>Đăng nhập</span><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+      <div class="instructions">
+        <strong>Chưa có khóa quản trị?</strong>
+        <p class="hint">Chạy lệnh sau trong cửa sổ dòng lệnh để lấy khóa:</p>
+        <div class="command row between"><code>ssh root@192.168.110.4 'cat /etc/oswg/admin.token'</code><button class="icon-button" type="button" id="copy" aria-label="Sao chép lệnh"><svg aria-hidden="true"><use href="#copy-icon"/></svg></button></div>
+        <small id="copy-result" role="status"></small>
+      </div>
+    </form>
+  </div>
+</section>
+
+<div id="dashboard" hidden>
+  <header>
+    <div class="wrap row between">
+      <div class="row"><div class="brand"><span class="logo"><svg aria-hidden="true"><use href="#wifi"/></svg></span>OSWG</div><span class="product">Wi-Fi Gateway</span></div>
+      <div class="row gateway">
+        <svg aria-hidden="true"><use href="#server"/></svg>
+        <div><strong id="hostname"></strong><small id="ip"></small></div>
+        <button id="open-key" title="Đổi khóa đăng nhập">Đổi khóa</button>
+        <button id="logout" aria-label="Đăng xuất" title="Đăng xuất"><svg aria-hidden="true"><use href="#exit"/></svg><span>Đăng xuất</span></button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap stack">
+    <div class="row between heading">
+      <h1>Quản lý Wi-Fi</h1>
+      <div class="row"><small id="updated"></small><button id="refresh"><svg aria-hidden="true"><use href="#refresh-icon"/></svg>Làm mới</button></div>
+    </div>
+    <div id="load-error" class="notice" role="alert"></div>
+    <div class="columns">
+      <div class="overview stack">
+        <section class="hero blue-panel" aria-label="Tổng quan mạng">
+          <svg class="art" viewBox="0 0 360 250" aria-hidden="true"><use href="#router"/></svg>
+          <div><span id="broadcast" class="status"></span><h2 id="network-name" dir="auto"></h2></div>
+          <dl>
+            <div><dt>Thiết bị kết nối</dt><dd id="total"></dd></div>
+            <div><dt>Bộ phát hoạt động</dt><dd id="active"></dd></div>
+            <div><dt>Bridge</dt><dd id="bridge"></dd></div>
+          </dl>
+        </section>
+        <section class="panel">
+          <div class="section-title"><span class="tile"><svg aria-hidden="true"><use href="#antenna"/></svg></span><h2>Bộ phát Wi-Fi</h2><span class="count" id="radio-count"></span></div>
+          <div id="radios"></div>
+          <p class="empty" id="no-radios" hidden>Chưa phát hiện bộ phát Wi-Fi.</p>
+        </section>
+      </div>
+      <form id="settings" class="panel settings" novalidate>
+        <div class="section-title between">
+          <div class="row"><span class="tile"><svg aria-hidden="true"><use href="#sliders"/></svg></span><h2>Cấu hình Wi-Fi</h2></div>
+          <button type="button" id="undo" hidden>Hoàn tác</button>
+        </div>
+        <div>
+          <div class="row between"><label for="ssid">Tên mạng (SSID)</label><small id="bytes"></small></div>
+          <input id="ssid" autocomplete="off" autocapitalize="none" spellcheck="false" required dir="auto" aria-describedby="bytes">
+        </div>
+        <div>
+          <label for="channel">Kênh phát chính · 2,4 GHz</label>
+          <select id="channel" required aria-describedby="channel-info"></select>
+          <small id="channel-info" class="hint"></small>
+        </div>
+        <div>
+          <label for="password">Mật khẩu Wi-Fi mới</label>
+          <div class="password"><input id="password" type="password" placeholder="Để trống để giữ mật khẩu hiện tại" autocomplete="new-password" aria-describedby="password-info" autocapitalize="none" spellcheck="false"><button class="icon-button" type="button" aria-label="Hiện mật khẩu"><svg aria-hidden="true"><use href="#visible"/></svg></button></div>
+          <small id="password-info" class="hint">8–63 ký tự ASCII in được, không dấu.</small>
+        </div>
+        <div id="save-result" class="notice" role="status"></div>
+        <div class="row actions"><button class="primary" type="submit" id="save" disabled><svg aria-hidden="true"><use href="#check"/></svg><span>Lưu thay đổi</span></button></div>
+      </form>
+    </div>
+    <section class="panel clients">
+      <div class="section-title"><span class="tile"><svg aria-hidden="true"><use href="#devices"/></svg></span><h2>Thiết bị đang kết nối</h2><span class="count" id="client-count"></span></div>
+      <table id="client-table">
+        <thead><tr><th>Địa chỉ MAC</th><th>Bộ phát</th><th>Tín hiệu</th><th>Đã kết nối</th><th>Tải xuống</th><th>Tải lên</th></tr></thead>
+        <tbody id="clients"></tbody>
+      </table>
+      <p id="no-clients" class="empty" hidden><svg aria-hidden="true"><use href="#devices"/></svg>Chưa có thiết bị kết nối Wi-Fi.</p>
+    </section>
+    <footer>Tự động cập nhật sau mỗi 15 giây</footer>
+  </main>
+</div>
+
+<dialog id="key-dialog" aria-labelledby="key-title">
+  <form id="key-form" class="stack">
+    <div><h2 id="key-title">Đổi khóa đăng nhập</h2>
+      <small>Chỉ đổi khóa quản trị, không đổi mật khẩu Wi-Fi. Bạn sẽ cần đăng nhập lại trên mọi thiết bị.</small></div>
+    <div><label for="current-key">Khóa hiện tại</label><input id="current-key" type="password" autocomplete="current-password" required autofocus></div>
+    <div><label for="new-key">Khóa mới</label><input id="new-key" type="password" autocomplete="new-password" required minlength="8" maxlength="64">
+      <small>8–64 ký tự ASCII, không có khoảng trắng. Nên dùng khóa khác mật khẩu Wi-Fi.</small></div>
+    <div><label for="repeat-key">Nhập lại khóa mới</label><input id="repeat-key" type="password" autocomplete="new-password" required></div>
+    <div class="notice" id="key-error" role="alert"></div>
+    <div class="row"><button type="button" id="cancel-key">Hủy</button><button class="primary" id="save-key">Đổi khóa</button></div>
+  </form>
+</dialog>
+
+<dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-description">
+  <form method="dialog">
+    <div class="row"><span class="tile"><svg aria-hidden="true"><use href="#wifi"/></svg></span><h2 id="confirm-title">Áp dụng thay đổi?</h2></div>
+    <p id="confirm-description">Wi-Fi sẽ khởi động lại và có thể tạm ngắt kết nối. Nếu đổi tên mạng hoặc mật khẩu, bạn cần kết nối lại bằng thông tin mới.</p>
+    <div class="row"><button value="cancel" autofocus>Hủy</button><button class="primary" value="apply">Áp dụng</button></div>
+  </form>
+</dialog>
+
+<template id="radio-template">
+  <article class="radio">
+    <div class="row between">
+      <div class="row radio-name"><strong></strong><span class="badge">Chính</span></div>
+      <span class="status"></span>
+    </div>
+    <small class="hardware"></small>
+    <div class="row radio-stats">
+      <span class="row band"><svg aria-hidden="true"><use href="#wifi"/></svg><span></span></span>
+      <span class="current-channel"></span>
+      <span class="row associated"><svg aria-hidden="true"><use href="#devices"/></svg><span></span></span>
+    </div>
+  </article>
+</template>
+<template id="client-template">
+  <tr><td></td><td></td><td><span class="signal row"><span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span></span></span></td><td></td><td></td><td></td></tr>
+</template>
+
 <script>
-async function loadData(){
-  try{
-    const [s,d]=await Promise.all([fetch('/api/v1/system').then(r=>r.json()),fetch('/api/v1/diagnostics').then(r=>r.json())]);
-    document.getElementById('hostname').textContent=s.hostname;
-    document.getElementById('arch').textContent='Architecture: '+s.architecture;
-    document.getElementById('uplink').textContent=s.uplink;
-    document.getElementById('mode').textContent=s.network_mode;
-    document.getElementById('bridge').textContent='Bridge: '+s.bridge;
-    document.getElementById('wifi').textContent=s.wifi_enabled?'Enabled':'Disabled';
-    document.getElementById('checks').innerHTML=d.map(x=>`<div class="row"><span>${x.name}<div class="sub">${(x.detail||'').replaceAll('<','&lt;')}</div></span><span class="pill">${x.status}</span></div>`).join('');
-  }catch(e){document.getElementById('checks').textContent='API unavailable: '+e}
-}
-loadData();
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const ssid = $('ssid'), password = $('password'), channel = $('channel'), key = $('key');
+  const encoder = new TextEncoder();
+  const storageKey = 'oswg.admin';
+  let token = '', network = null, pending = null, saving = false;
+
+  function storeToken(value) {
+    token = value;
+    try {
+      if (value) sessionStorage.setItem(storageKey, value);
+      else sessionStorage.removeItem(storageKey);
+    } catch { /* Session storage may be disabled; keep the key in this tab's memory only. */ }
+  }
+
+  function reveal(input, show) {
+    input.type = show ? 'text' : 'password';
+    const button = input.nextElementSibling;
+    button.setAttribute('aria-label', (show ? 'Ẩn ' : 'Hiện ') + (input === key ? 'khóa quản trị' : 'mật khẩu'));
+    button.querySelector('use').setAttribute('href', show ? '#invisible' : '#visible');
+  }
+  for (const input of [key, password]) {
+    input.nextElementSibling.addEventListener('click', () => reveal(input, input.type === 'password'));
+  }
+
+  $('copy').hidden = !navigator.clipboard;
+  $('copy').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(document.querySelector('.command code').textContent);
+      $('copy-result').textContent = 'Đã sao chép lệnh.';
+    } catch {
+      $('copy-result').textContent = 'Hãy chọn và sao chép lệnh theo cách thủ công.';
+    }
+  });
+
+  function duration(seconds) {
+    if (seconds == null) return '—';
+    if (seconds < 60) return `${seconds} giây`;
+    const minutes = Math.floor(seconds / 60);
+    if (minutes < 60) return `${minutes} phút`;
+    const hours = Math.floor(minutes / 60);
+    return hours < 24 ? `${hours} giờ ${minutes % 60} phút` : `${Math.floor(hours / 24)} ngày ${hours % 24} giờ`;
+  }
+
+  function traffic(bytes) {
+    if (bytes == null) return '—';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let i = 0;
+    while (bytes >= 1000 && i < units.length - 1) { bytes /= 1000; i++; }
+    return `${bytes.toLocaleString('vi-VN', {maximumFractionDigits: 1})} ${units[i]}`;
+  }
+
+  const headings = document.querySelectorAll('#client-table th');
+  function clientRow(client, iface) {
+    const row = $('client-template').content.firstElementChild.cloneNode(true);
+    const cells = row.cells;
+    headings.forEach((heading, index) => { cells[index].dataset.label = heading.textContent; });
+    cells[0].textContent = client.mac;
+    cells[1].textContent = iface;
+    const signal = client.signal;
+    if (signal == null) cells[2].textContent = '—';
+    else {
+      cells[2].querySelector('.signal > :last-child').textContent = `${signal} dBm`;
+      const level = signal >= -55 ? 4 : signal >= -67 ? 3 : signal >= -75 ? 2 : 1;
+      cells[2].querySelectorAll('i').forEach((bar, i) => bar.classList.toggle('lit', i < level));
+    }
+    cells[3].textContent = duration(client.connected_time);
+    // Station counters are reported from the access point's perspective.
+    cells[4].textContent = traffic(client.tx_bytes);
+    cells[5].textContent = traffic(client.rx_bytes);
+    return row;
+  }
+
+  function showStatus(element, active) {
+    element.classList.toggle('active', active);
+    element.textContent = active ? 'Đang phát' : 'Không phát';
+  }
+
+  function radioCard(radio, primary) {
+    const card = $('radio-template').content.firstElementChild.cloneNode(true);
+    card.querySelector('strong').textContent = radio.interface;
+    card.querySelector('.badge').hidden = !primary;
+    showStatus(card.querySelector('.status'), radio.active);
+    card.querySelector('.hardware').textContent = [radio.device, radio.driver].filter(Boolean).join(' · ');
+    if (radio.active) {
+      card.querySelector('.band span').textContent = radio.frequency < 3000 ? '2,4 GHz' : '5 GHz';
+      card.querySelector('.current-channel').textContent = `Kênh ${radio.channel} · ${radio.frequency} MHz`;
+    } else {
+      const bands = [];
+      if (radio.channels.some(n => n <= 14)) bands.push('2,4 GHz');
+      if (radio.channels.some(n => n > 14)) bands.push('5 GHz');
+      card.querySelector('.band span').textContent = bands.length ? `Hỗ trợ ${bands.join(' / ')}` : 'Không có kênh khả dụng';
+      card.querySelector('.current-channel').hidden = true;
+    }
+    card.querySelector('.associated span').textContent = `${radio.clients.length} thiết bị`;
+    return card;
+  }
+
+  function dirty() {
+    return network && (ssid.value !== network.ssid || Number(channel.value) !== network.channel || password.value !== '');
+  }
+
+  function validate() {
+    const size = encoder.encode(ssid.value).length;
+    $('bytes').textContent = `${size}/32 byte`;
+    let error = '';
+    if (!size || size > 32) error = 'Tên mạng phải dài từ 1 đến 32 byte UTF-8.';
+    else if (ssid.value.trim() !== ssid.value) error = 'Tên mạng không được bắt đầu hoặc kết thúc bằng khoảng trắng.';
+    else if (/[\\\p{Cc}]/u.test(ssid.value)) error = 'Tên mạng không được chứa dấu gạch chéo ngược hoặc ký tự điều khiển.';
+    ssid.setCustomValidity(error);
+    password.setCustomValidity(password.value && !/^[\x20-\x7e]{8,63}$/.test(password.value)
+      ? 'Mật khẩu phải có 8–63 ký tự ASCII in được, không dấu.' : '');
+    const edited = dirty();
+    $('undo').hidden = !edited;
+    $('save').disabled = !edited || saving || !channel.value || channel.selectedOptions[0].disabled;
+  }
+
+  function syncForm(keepDraft) {
+    if (!keepDraft) {
+      ssid.value = network.ssid;
+      password.value = '';
+      reveal(password, false);
+    }
+    const selected = keepDraft ? Number(channel.value) : network.channel;
+    const primary = network.radios.find(radio => radio.interface === network.interface);
+    const channels = primary ? primary.channels.filter(n => n >= 1 && n <= 14) : [];
+    const unavailable = !channels.includes(selected);
+    if (unavailable) channels.unshift(selected);
+    if (channel.length !== channels.length || channels.some((n, i) => Number(channel.options[i].value) !== n || channel.options[i].disabled !== (unavailable && i === 0))) {
+      channel.replaceChildren(...channels.map(n => {
+        const option = new Option(`Kênh ${n} · ${n === 14 ? 2484 : 2407 + 5 * n} MHz`, n);
+        option.disabled = unavailable && n === selected;
+        return option;
+      }));
+    }
+    channel.value = String(selected);
+    $('channel-info').textContent = unavailable ? 'Kênh này không khả dụng. Kiểm tra bộ phát chính hoặc chọn kênh khác.' : `Bộ phát chính: ${network.interface}`;
+    validate();
+  }
+
+  function render(data, applied) {
+    const keepDraft = !applied && dirty();
+    network = data;
+    $('hostname').textContent = data.hostname;
+    $('ip').textContent = data.ip;
+    $('network-name').textContent = data.ssid;
+    $('bridge').textContent = data.bridge;
+    const active = data.radios.filter(radio => radio.active).length;
+    showStatus($('broadcast'), active > 0);
+    $('active').textContent = `${active}/${data.radios.length}`;
+    $('radio-count').textContent = data.radios.length;
+    $('radios').replaceChildren(...data.radios.map(radio => radioCard(radio, radio.interface === data.interface)));
+    $('no-radios').hidden = data.radios.length !== 0;
+    const clients = document.createDocumentFragment();
+    for (const radio of data.radios) {
+      for (const client of radio.clients) clients.append(clientRow(client, radio.interface));
+    }
+    const total = clients.childElementCount;
+    $('total').textContent = $('client-count').textContent = total;
+    $('client-table').hidden = !total;
+    $('no-clients').hidden = total !== 0;
+    $('clients').replaceChildren(clients);
+    $('updated').textContent = `Cập nhật lúc ${new Date().toLocaleTimeString('vi-VN')}`;
+    $('load-error').textContent = '';
+    syncForm(keepDraft);
+  }
+
+  function saveMessage(message, success = false) {
+    $('save-result').classList.toggle('success', success);
+    $('save-result').textContent = message;
+  }
+
+  function signOut(message = '') {
+    pending?.abort();
+    pending = null;
+    storeToken('');
+    network = null;
+    $('confirm').close();
+    $('key-dialog').close();
+    $('login-error').classList.remove('success');
+    $('dashboard').hidden = true;
+    $('signin').hidden = false;
+    $('clients').replaceChildren();
+    $('radios').replaceChildren();
+    $('settings').reset();
+    key.value = '';
+    reveal(key, false);
+    reveal(password, false);
+    $('login-error').textContent = message;
+    $('copy-result').textContent = '';
+    saveMessage('');
+    setBusy(false, false);
+    key.focus();
+  }
+
+  function setBusy(busy, writing) {
+    saving = writing;
+    $('enter').disabled = key.disabled = busy;
+    $('enter').querySelector('span').textContent = busy ? 'Đang kết nối…' : 'Đăng nhập';
+    $('refresh').disabled = busy;
+    $('open-key').disabled = busy;
+    $('refresh').querySelector('svg').classList.toggle('spinning', busy && !writing);
+    for (const control of [ssid, password, channel, $('undo'), $('logout')]) control.disabled = writing;
+    $('save').querySelector('span').textContent = writing ? 'Đang áp dụng…' : 'Lưu thay đổi';
+    if (network) validate();
+  }
+
+  async function request(auth, changes = null) {
+    const writing = changes !== null;
+    const signingIn = !network;
+    pending?.abort();
+    const controller = new AbortController();
+    pending = controller;
+    const timeout = setTimeout(() => controller.abort(), writing ? 60000 : 12000);
+    setBusy(true, writing);
+    if (signingIn) $('login-error').textContent = '';
+    if (writing) saveMessage('');
+    try {
+      const headers = {Authorization: `Bearer ${auth}`};
+      if (writing) headers['Content-Type'] = 'application/json';
+      const response = await fetch('/api/v1/wifi', {
+        method: writing ? 'PUT' : 'GET', headers, cache: 'no-store', redirect: 'error', signal: controller.signal,
+        body: writing ? JSON.stringify(changes) : undefined
+      });
+      const data = await response.json().catch(() => null);
+      if (pending !== controller) return;
+      if (response.status === 401) {
+        signOut(data?.error || 'Khóa quản trị không hợp lệ. Vui lòng đăng nhập lại.');
+        return;
+      }
+      if (!response.ok || !data) {
+        const message = data?.error || `Không thể xử lý yêu cầu (HTTP ${response.status}).`;
+        if (writing) saveMessage(message);
+        else $(signingIn ? 'login-error' : 'load-error').textContent = message;
+        return;
+      }
+      render(data, writing);
+      if (signingIn) {
+        storeToken(auth);
+        key.value = '';
+        reveal(key, false);
+        $('signin').hidden = true;
+        $('dashboard').hidden = false;
+      }
+      if (writing) saveMessage('Đã lưu cấu hình Wi-Fi. Hãy kết nối lại nếu cần.', true);
+    } catch {
+      if (pending !== controller) return;
+      if (writing) saveMessage('Chưa xác nhận được kết quả. Hãy kết nối lại Wi-Fi và làm mới để kiểm tra trước khi lưu lại.');
+      else $(signingIn ? 'login-error' : 'load-error').textContent = 'Không thể kết nối với OSWG. Kiểm tra kết nối mạng rồi thử lại.';
+    } finally {
+      clearTimeout(timeout);
+      if (pending === controller) {
+        pending = null;
+        setBusy(false, false);
+      }
+    }
+  }
+
+  $('login').addEventListener('submit', event => {
+    event.preventDefault();
+    if (!key.value.trim()) $('login-error').textContent = 'Vui lòng nhập khóa quản trị.';
+    else request(key.value.trim());
+  });
+  $('logout').addEventListener('click', () => signOut());
+  const keyDialog = $('key-dialog');
+  $('open-key').onclick = () => keyDialog.showModal();
+  $('cancel-key').onclick = () => keyDialog.close();
+  keyDialog.oncancel = event => { if ($('save-key').disabled) event.preventDefault(); };
+  keyDialog.onclose = () => {
+    $('key-form').reset();
+    $('key-error').textContent = '';
+  };
+  $('key-form').onsubmit = async event => {
+    event.preventDefault();
+    const current = $('current-key').value, new_key = $('new-key').value;
+    const error = $('key-error');
+    if (!/^[!-~]{8,64}$/.test(new_key)) {
+      error.textContent = 'Dùng 8–64 ký tự ASCII không có khoảng trắng.';
+      return;
+    }
+    if (new_key !== $('repeat-key').value) {
+      error.textContent = 'Hai lần nhập khóa mới không khớp.';
+      return;
+    }
+    for (const item of event.target.elements) item.disabled = true;
+    error.textContent = '';
+    try {
+      const response = await fetch('/api/v1/admin/key', {
+        method: 'PUT', redirect: 'error', signal: AbortSignal.timeout(15000),
+        headers: {Authorization: `Bearer ${token}`, 'Content-Type': 'application/json'},
+        body: JSON.stringify({current, new_key})
+      });
+      if (response.status === 401) return signOut('Khóa đã hết hiệu lực. Vui lòng đăng nhập lại.');
+      const result = await response.json();
+      if (!response.ok || !result.changed) {
+        error.textContent = result.error || 'Không thể đổi khóa.';
+        return;
+      }
+      signOut('Đã đổi khóa. Hãy đăng nhập lại bằng khóa mới.');
+      $('login-error').classList.add('success');
+    } catch {
+      error.textContent = 'Không xác nhận được kết quả. Hãy kiểm tra khóa qua SSH.';
+    } finally {
+      for (const item of event.target.elements) item.disabled = false;
+    }
+  };
+  $('refresh').addEventListener('click', () => request(token));
+  $('undo').addEventListener('click', () => { syncForm(false); saveMessage(''); });
+  $('settings').addEventListener('input', event => {
+    saveMessage('');
+    if (event.target === channel) syncForm(true);
+    else validate();
+  });
+  $('settings').addEventListener('submit', event => {
+    event.preventDefault();
+    validate();
+    if ($('save').disabled || !$('settings').reportValidity()) return;
+    $('confirm').returnValue = 'cancel';
+    $('confirm').showModal();
+  });
+  $('confirm').addEventListener('close', () => {
+    if ($('confirm').returnValue !== 'apply' || !network || $('save').disabled) return;
+    const changes = {ssid: ssid.value, channel: Number(channel.value)};
+    if (password.value) changes.password = password.value;
+    request(token, changes);
+  });
+  function refresh() {
+    if (network && !pending && !document.hidden && !keyDialog.open && !$('confirm').open && document.activeElement !== channel) request(token);
+  }
+  setInterval(refresh, 15000);
+  document.addEventListener('visibilitychange', refresh);
+  try { token = sessionStorage.getItem(storageKey) || ''; } catch { /* Use manual sign-in. */ }
+  if (token) request(token);
 </script>
-</body></html>
+</body>
+</html>

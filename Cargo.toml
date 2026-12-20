@@ -3,10 +3,10 @@ resolver = "2"
 members = ["crates/oswg-core", "crates/oswg-api", "crates/oswg-cli"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 license = "MIT"
-repository = "https://github.com/OWNER/os-wifi-gateway"
+repository = "https://github.com/manhavn/oswg"
 
 [workspace.dependencies]
 anyhow = "1"
