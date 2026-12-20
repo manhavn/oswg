@@ -97,6 +97,18 @@
     .hero dl div + div { padding-left: clamp(14px,1.7vw,24px); border-left: 1px solid #ffffff40 }
     .hero dt { color: #deebff; font-size: 13px }
     .hero dd { font-size: 23px; font-weight: 650; margin-top: 3px; overflow-wrap: anywhere }
+    .software { padding: var(--pad); display: grid; gap: 18px }
+    .software-head { align-items: flex-start }
+    .software h3 { margin: 0; font-size: 15px; letter-spacing: -.01em }
+    .versions-head { border-top: 1px solid var(--line); padding-top: 18px; margin: 0 }
+    .version-list { display: grid; gap: 9px }
+    .version-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 11px 13px; border: 1px solid var(--line); border-radius: 11px; background: #fbfcff }
+    .version-row strong { font: 650 14px ui-monospace, 'Liberation Mono', monospace }
+    .version-row small { color: var(--muted) }
+    .version-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
+    .version-row button { min-height: 34px; padding: 5px 10px; font-size: 13px; color: #a32b27; border-color: #f0c8c4 }
+    .version-row button:hover:enabled { background: #fff1f0; border-color: #e6aaa4 }
+    .version-empty { color: var(--muted); font-size: 14px; padding: 6px 0 }
     .section-title { padding: 20px var(--pad) }
     .count, .badge { color: var(--blue); background: var(--pale) }
     .badge { padding: 2px 8px; border-radius: 6px }
@@ -323,17 +335,31 @@
       </table>
       <p id="no-clients" class="empty" hidden><svg aria-hidden="true"><use href="#devices"/></svg>Chưa có thiết bị kết nối Wi-Fi.</p>
     </section>
-    <section class="panel row between" style="flex-wrap:wrap;padding:var(--pad)" aria-labelledby="software">
-      <div><h2 id="software">Phiên bản OSWG <span id="version"></span></h2>
-        <small id="release-info" role="status">Kiểm tra bản phát hành ổn định trên GitHub.</small></div>
-      <div class="row" style="flex-wrap:wrap">
-        <button id="check-update"><svg aria-hidden="true"><use href="#refresh-icon"/></svg>Kiểm tra cập nhật</button>
-        <button class="primary" id="install-update" hidden>Cập nhật</button>
+    <section class="panel software" aria-labelledby="software">
+      <div class="row between software-head">
+        <div><h2 id="software">Phiên bản OSWG <span id="version"></span></h2>
+          <small id="release-info" role="status">Kiểm tra bản phát hành ổn định trên GitHub.</small></div>
+        <div class="row" style="flex-wrap:wrap">
+          <button id="check-update"><svg aria-hidden="true"><use href="#refresh-icon"/></svg>Kiểm tra cập nhật</button>
+          <button class="primary" id="install-update" hidden>Cập nhật</button>
+        </div>
       </div>
+      <div class="versions-head row between">
+        <h3>Phiên bản đã cài</h3>
+        <button id="refresh-versions" title="Tải lại danh sách phiên bản đã cài">Làm mới danh sách</button>
+      </div>
+      <div id="versions" class="version-list" aria-live="polite"></div>
+      <div id="versions-result" class="notice" role="status"></div>
     </section>
     <footer>Tự động làm mới trạng thái Wi-Fi sau mỗi 15 giây</footer>
   </main>
 </div>
+
+<dialog id="remove-dialog" aria-labelledby="remove-title" aria-describedby="remove-description">
+  <h2 id="remove-title">Gỡ phiên bản cũ?</h2>
+  <p id="remove-description"></p>
+  <div class="row"><button id="cancel-remove">Hủy</button><button id="confirm-remove" class="primary">Gỡ phiên bản</button></div>
+</dialog>
 
 <dialog id="update-dialog" aria-labelledby="update-title">
   <h2 id="update-title">Cập nhật OSWG</h2>
@@ -565,6 +591,10 @@
     latest = null;
     $('install-update').hidden = true;
     $('release-info').textContent = '';
+    versions = [];
+    $('versions').replaceChildren();
+    $('versions-result').textContent = '';
+    $('remove-dialog').close();
     $('login-error').classList.remove('success');
     $('dashboard').hidden = true;
     $('signin').hidden = false;
@@ -629,7 +659,7 @@
         reveal(key, false);
         $('signin').hidden = true;
         $('dashboard').hidden = false;
-        software('status');
+        software('status').finally(loadVersions);
       }
       if (writing) saveMessage('Đã lưu cấu hình Wi-Fi. Hãy kết nối lại nếu cần.', true);
     } catch {
@@ -716,6 +746,108 @@
   let updateTimer, latest;
   const info = $('release-info'), check = $('check-update'), install = $('install-update');
   const updateDialog = $('update-dialog');
+  let versions = [];
+  const removeDialog = $('remove-dialog');
+  function renderVersions(data) {
+    versions = data.versions || [];
+    const list = $('versions');
+    list.replaceChildren(...versions.map(item => {
+      const row = document.createElement('div');
+      row.className = 'version-row';
+      const title = document.createElement('div');
+      const name = document.createElement('strong');
+      name.textContent = `v${item.version}`;
+      title.append(name);
+      const meta = document.createElement('div');
+      meta.className = 'version-meta';
+      const badges = [];
+      if (item.current) badges.push(['Đang chạy', 'badge']);
+      if (item.pinned) badges.push(['Đang cấu hình', 'badge']);
+      for (const [text, cls] of badges) {
+        const badge = document.createElement('span');
+        badge.className = cls;
+        badge.textContent = text;
+        meta.append(badge);
+      }
+      const size = document.createElement('small');
+      size.textContent = `${traffic(item.size_bytes)}${item.removable ? '' : ' · được bảo vệ'}`;
+      meta.append(size);
+      row.append(title, meta);
+      if (item.removable) {
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.textContent = 'Gỡ';
+        remove.setAttribute('aria-label', `Gỡ phiên bản v${item.version}`);
+        remove.onclick = () => {
+          removeDialog.dataset.version = item.version;
+          $('remove-description').textContent = `Gỡ OSWG v${item.version} khỏi Orange Pi? Phiên bản đang chạy và phiên bản mise đang cấu hình sẽ không bị ảnh hưởng.`;
+          removeDialog.showModal();
+        };
+        row.append(remove);
+      }
+      return row;
+    }));
+    if (!versions.length) {
+      const empty = document.createElement('p');
+      empty.className = 'version-empty';
+      empty.textContent = 'Chưa phát hiện phiên bản OSWG nào trong mise.';
+      list.append(empty);
+    }
+  }
+  async function loadVersions() {
+    const auth = token;
+    $('refresh-versions').disabled = true;
+    $('versions-result').classList.remove('success');
+    $('versions-result').textContent = '';
+    try {
+      const response = await fetch('/api/v1/versions', {
+        headers: {Authorization: `Bearer ${auth}`}, redirect: 'error', signal: AbortSignal.timeout(20000)
+      });
+      const data = await response.json().catch(() => null);
+      if (auth !== token) return;
+      if (response.status === 401) return signOut(data?.error);
+      if (!response.ok || !data) {
+        $('versions-result').textContent = data?.error || 'Không thể đọc danh sách phiên bản.';
+        return;
+      }
+      renderVersions(data);
+    } catch {
+      if (auth === token) $('versions-result').textContent = 'Không thể tải danh sách phiên bản.';
+    } finally {
+      if (auth === token) $('refresh-versions').disabled = false;
+    }
+  }
+  $('refresh-versions').onclick = () => loadVersions();
+  $('cancel-remove').onclick = () => removeDialog.close();
+  removeDialog.oncancel = event => { if ($('confirm-remove').disabled) event.preventDefault(); };
+  $('confirm-remove').onclick = async () => {
+    const target = removeDialog.dataset.version;
+    if (!target) return;
+    $('confirm-remove').disabled = true;
+    $('versions-result').classList.remove('success');
+    $('versions-result').textContent = '';
+    try {
+      const response = await fetch('/api/v1/versions/remove', {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(60000),
+        headers: {Authorization: `Bearer ${token}`, 'Content-Type': 'application/json'},
+        body: JSON.stringify({version: target})
+      });
+      const data = await response.json().catch(() => null);
+      if (response.status === 401) return signOut(data?.error);
+      if (!response.ok || !data) {
+        $('versions-result').textContent = data?.error || 'Không thể gỡ phiên bản.';
+        return;
+      }
+      removeDialog.close();
+      renderVersions(data);
+      $('versions-result').textContent = data.message || `Đã gỡ phiên bản v${target}.`;
+      $('versions-result').classList.add('success');
+    } catch {
+      $('versions-result').textContent = 'Không xác nhận được kết quả. Hãy làm mới danh sách.';
+    } finally {
+      $('confirm-remove').disabled = false;
+    }
+  };
   async function software(action, deadline = Date.now() + 240000) {
     clearTimeout(updateTimer);
     const auth = token;
@@ -758,7 +890,7 @@
           info.textContent = `Không có bản mới hơn. GitHub: v${data.latest}.`;
         } else {
           info.textContent = data.message || 'Kiểm tra bản phát hành ổn định trên GitHub.';
-          if (data.updated && data.current === latest) location.reload();
+          if (data.updated && data.current === latest) { location.reload(); return; }
         }
       }
     } catch {
@@ -783,7 +915,7 @@
     software('install');
   };
   function refresh() {
-    if (network && !pending && !document.hidden && !keyDialog.open && !$('confirm').open && document.activeElement !== channel) request(token);
+    if (network && !pending && !document.hidden && !keyDialog.open && !$('confirm').open && !removeDialog.open && document.activeElement !== channel) request(token);
   }
   setInterval(refresh, 15000);
   document.addEventListener('visibilitychange', refresh);

@@ -57,11 +57,11 @@ For systemd (250+), use a **system install**, not a shim under a personal home d
 
 ```toml
 [tools]
-"github:manhavn/oswg" = "0.1.2"
+"github:manhavn/oswg" = "0.1.3"
 ```
 
 ```sh
-mise install --system github:manhavn/oswg@0.1.2
+mise install --system github:manhavn/oswg@0.1.3
 mise reshim --system
 sudo /usr/local/share/mise/shims/oswg service install --mode auto
 ```
@@ -99,6 +99,8 @@ The dashboard shows live AP and station status. Saving a changed SSID, channel o
 
 After signing in, choose **Kiểm tra cập nhật** under **Phiên bản OSWG**, then confirm the offered stable release. The page reconnects after the service restarts. No Wi-Fi settings are rewritten.
 
+The **Phiên bản đã cài** list shows installed versions and lets you remove old ones with **Gỡ**. The running version, the version pinned in `/etc/mise/config.toml`, and versions referenced by mise aliases are protected. Removal uses `mise uninstall` through the privileged updater socket and does not restart OSWG or Wi-Fi.
+
 This requires Python 3.11+, `/usr/local/bin/mise`, the system GitHub pin shown above, and the default loopback health endpoint on port 8080. Run `packaging/web/install.sh` as root to install the update socket on existing systems. The updater trusts GitHub Releases for `manhavn/oswg`, verifies the archive against GitHub's SHA-256 digest and compares the installed binary before switching. This is not independent signature verification. A failed restart or health check restores the previous mise pin. Inspect `journalctl -u 'oswg-update@*'` for failures.
 
 ## Build and release
@@ -130,7 +132,7 @@ rustup target add aarch64-unknown-linux-gnu
 # or: mise run build-arm64
 ```
 
-To package just one target, run `./scripts/package-release.sh 0.1.1 aarch64-unknown-linux-gnu` after building it. The separate `release.sh` command publishes a **single** archive via `gh`; do not run it for manual multi-platform uploads.
+To package just one target, run `./scripts/package-release.sh 0.1.3 aarch64-unknown-linux-gnu` after building it. The separate `release.sh` command publishes a **single** archive via `gh`; do not run it for manual multi-platform uploads.
 
 ## Security and networking notes
 

@@ -3,7 +3,6 @@ import fcntl
 import hashlib
 import io
 import json
-import os
 import platform
 import re
 import socket
@@ -19,12 +18,22 @@ REPO = 'manhavn/oswg'
 TOOL = 'github:' + REPO
 CONFIG = Path('/etc/mise/config.toml')
 STATE = Path('/run/oswg-update')
+INSTALLS = Path('/usr/local/share/mise/installs/github-manhavn-oswg')
 MISE = '/usr/local/bin/mise'
 HEALTH = 'http://127.0.0.1:8080/api/v1/health'
 
 
+class RequestError(Exception):
+    """A safe, user-facing validation or policy error."""
+
+
+def is_version(text):
+    return (isinstance(text, str) and len(text) <= 64
+            and re.fullmatch(r'(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)', text) is not None)
+
+
 def version(text):
-    if not re.fullmatch(r'(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)', text):
+    if not is_version(text):
         raise ValueError('Not a stable version')
     return tuple(map(int, text.split('.')))
 
@@ -56,6 +65,92 @@ def latest():
 def run(*args, timeout=15):
     return subprocess.run(args, check=True, timeout=timeout, stdout=subprocess.PIPE,
                           text=True, stdin=subprocess.DEVNULL).stdout.strip()
+
+
+def pinned_version():
+    if not CONFIG.exists():
+        return None
+    try:
+        tools = tomllib.loads(CONFIG.read_text())['tools']
+    except (OSError, tomllib.TOMLDecodeError, KeyError) as exc:
+        raise RuntimeError('Không đọc được cấu hình mise.') from exc
+    pin = tools.get(TOOL) if isinstance(tools, dict) else None
+    if pin is not None and not is_version(pin):
+        raise RuntimeError('Phiên bản mise đang cấu hình không hợp lệ.')
+    return pin
+
+
+def alias_targets():
+    targets = set()
+    if not INSTALLS.is_dir():
+        return targets
+    for entry in INSTALLS.iterdir():
+        if not entry.is_symlink():
+            continue
+        try:
+            resolved = entry.resolve(strict=False)
+            if resolved.parent == INSTALLS and is_version(resolved.name):
+                targets.add(resolved.name)
+        except OSError:
+            continue
+    return targets
+
+
+def directory_size(path):
+    total = 0
+    for item in path.rglob('*'):
+        try:
+            if item.is_file() and not item.is_symlink():
+                total += item.stat().st_size
+        except OSError:
+            pass
+    return total
+
+
+def installed_versions(current_version):
+    if not INSTALLS.is_dir():
+        raise RuntimeError('Không tìm thấy thư mục cài đặt mise.')
+    pin = pinned_version()
+    aliases = alias_targets()
+    entries = [entry for entry in INSTALLS.iterdir()
+               if not entry.is_symlink() and entry.is_dir() and is_version(entry.name)]
+    entries.sort(key=lambda entry: version(entry.name), reverse=True)
+    return dict(
+        current=current_version,
+        versions=[
+            dict(
+                version=entry.name,
+                current=entry.name == current_version,
+                pinned=entry.name == pin,
+                removable=entry.name != current_version and entry.name != pin and entry.name not in aliases,
+                size_bytes=directory_size(entry),
+            )
+            for entry in entries
+        ],
+    )
+
+
+def remove_version(request, current_version):
+    if not isinstance(request, dict) or set(request) != {'action', 'version'} or request['action'] != 'remove':
+        raise RequestError('Yêu cầu gỡ phiên bản không hợp lệ.')
+    target = request.get('version')
+    if not is_version(target):
+        raise RequestError('Phiên bản không hợp lệ.')
+    if target == current_version:
+        raise RequestError('Không thể gỡ phiên bản đang chạy.')
+    if target == pinned_version():
+        raise RequestError('Không thể gỡ phiên bản đang được cấu hình sử dụng.')
+    if target in alias_targets():
+        raise RequestError('Không thể gỡ phiên bản đang được mise tham chiếu.')
+    path = INSTALLS / target
+    if path.is_symlink() or not path.is_dir():
+        raise RequestError('Phiên bản này chưa được cài đặt.')
+    run(MISE, 'uninstall', '--yes', f'{TOOL}@{target}', timeout=60)
+    if path.exists() or path.is_symlink():
+        raise RuntimeError('Không thể gỡ thư mục cài đặt.')
+    data = installed_versions(current_version)
+    data.update(removed=target, message=f'Đã gỡ phiên bản v{target}.')
+    return data
 
 
 def activate(config, expected):
@@ -115,19 +210,50 @@ def main():
     with socket.fromfd(0, socket.AF_UNIX, socket.SOCK_STREAM) as conn:
         conn.settimeout(5)
         request = json.loads(conn.makefile('rb').read(2049))
+    action = request.get('action') if isinstance(request, dict) else None
+    if not isinstance(action, str) or action not in {'status', 'check', 'install', 'versions', 'remove'}:
+        return reply(dict(error='Yêu cầu không hợp lệ.'))
     old = current()
     result = STATE / 'result'
     with (STATE / 'lock').open('a') as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            return reply(dict(current=old, running=True))
-        if request == {'action': 'status'}:
+            if action == 'status':
+                return reply(dict(current=old, running=True))
+            return reply(dict(error='Hệ thống đang xử lý yêu cầu khác. Vui lòng thử lại.'))
+        if action == 'status':
+            if request != {'action': 'status'}:
+                return reply(dict(error='Yêu cầu không hợp lệ.'))
             data = json.loads(result.read_text()) if result.exists() else {}
             return reply(dict(current=old, **data))
+        if action == 'versions':
+            if request != {'action': 'versions'}:
+                return reply(dict(error='Yêu cầu không hợp lệ.'))
+            try:
+                return reply(installed_versions(old))
+            except Exception:
+                traceback.print_exc()
+                return reply(dict(error='Không thể đọc danh sách phiên bản. Kiểm tra nhật ký oswg-update.'))
+        if action == 'remove':
+            try:
+                return reply(remove_version(request, old))
+            except RequestError as exc:
+                return reply(dict(error=str(exc)))
+            except Exception:
+                traceback.print_exc()
+                return reply(dict(error='Không thể gỡ phiên bản. Kiểm tra nhật ký oswg-update.'))
+        if action == 'check' and request != {'action': 'check'}:
+            return reply(dict(error='Yêu cầu không hợp lệ.'))
+        if action == 'install' and (
+            not isinstance(request, dict)
+            or set(request) != {'action', 'version'}
+            or not is_version(request.get('version'))
+        ):
+            return reply(dict(error='Yêu cầu cập nhật không hợp lệ.'))
         new, name, digest = latest()
         available = version(new) > version(old)
-        if request == {'action': 'check'}:
+        if action == 'check':
             return reply(dict(current=old, latest=new, available=available))
         if not available or request != {'action': 'install', 'version': new}:
             return reply(dict(error='Bản cập nhật không còn phù hợp. Hãy kiểm tra lại.'))
@@ -148,4 +274,4 @@ if __name__ == '__main__':
         main()
     except Exception:
         traceback.print_exc()
-        reply(dict(error='Không thể kiểm tra phiên bản. Kiểm tra mạng và thử lại.'))
+        reply(dict(error='Không thể xử lý yêu cầu quản lý phiên bản. Kiểm tra kết nối và thử lại.'))

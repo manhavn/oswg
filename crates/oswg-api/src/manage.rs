@@ -161,6 +161,19 @@ pub(super) async fn update_status() -> Response {
 pub(super) async fn install_update(Json(release): Json<Release>) -> Response {
     updater(json!({"action":"install", "version":release.version})).await
 }
+pub(super) async fn installed_versions() -> Response {
+    updater(json!({"action":"versions"})).await
+}
+
+pub(super) async fn remove_version(body: Result<Json<Release>, JsonRejection>) -> Response {
+    let Ok(Json(release)) = body else {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "Yêu cầu gỡ phiên bản không hợp lệ.",
+        );
+    };
+    updater(json!({"action":"remove", "version":release.version})).await
+}
 
 async fn updater(request: Value) -> Response {
     match timeout(

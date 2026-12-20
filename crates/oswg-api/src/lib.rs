@@ -30,6 +30,11 @@ pub async fn serve(host: &str, port: u16) -> anyhow::Result<()> {
             get(manage::check_update).post(manage::install_update),
         )
         .route("/api/v1/update/status", get(manage::update_status))
+        .route("/api/v1/versions", get(manage::installed_versions))
+        .route(
+            "/api/v1/versions/remove",
+            axum::routing::post(manage::remove_version),
+        )
         .route("/api/v1/admin/key", axum::routing::put(manage::rotate))
         .route("/api/v1/diagnostics", get(diag))
         .route("/api/v1/wifi", get(manage::status).put(manage::apply))
