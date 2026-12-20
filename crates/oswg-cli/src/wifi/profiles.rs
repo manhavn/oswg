@@ -21,6 +21,7 @@ pub(super) struct WifiProfile {
     pub ssid: String,
     pub password: String,
     pub channel: u16,
+    pub secondary_channel: Option<u16>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -148,7 +149,7 @@ fn random_suffix() -> String {
     random_password().unwrap_or_else(|_| "Gateway".into())
 }
 
-fn channel_allowed(radio: &Radio, channel: u16) -> bool {
+pub(super) fn channel_allowed(radio: &Radio, channel: u16) -> bool {
     radio.channels.allowed(Band::Two).contains(&channel)
         || radio.channels.allowed(Band::Five).contains(&channel)
 }
@@ -211,6 +212,7 @@ fn legacy_profile(radio: &Radio, cfg: &Config) -> Option<WifiProfile> {
         enabled: true,
         ssid,
         password,
+        secondary_channel: None,
         channel: if channel_allowed(radio, channel) {
             channel
         } else {
@@ -225,7 +227,11 @@ pub(super) fn ensure(profiles: &mut WifiProfiles, radios: &[Radio], cfg: &Config
     let mut changed = false;
     let mut used_ssids: BTreeSet<String> =
         profiles.modules.values().map(|p| p.ssid.clone()).collect();
-    let mut used_channels: BTreeSet<u16> = profiles.modules.values().map(|p| p.channel).collect();
+    let mut used_channels: BTreeSet<u16> = profiles
+        .modules
+        .values()
+        .flat_map(|p| std::iter::once(p.channel).chain(p.secondary_channel))
+        .collect();
     for radio in radios {
         let id = id_for(radio);
         if let Some(mut profile) = profiles.modules.remove(&id) {
@@ -241,12 +247,20 @@ pub(super) fn ensure(profiles: &mut WifiProfiles, radios: &[Radio], cfg: &Config
                 profile.hardware = radio.hardware.clone();
                 changed = true;
             }
-            if !channel_allowed(radio, profile.channel) {
-                profile.channel = default_channel(radio, &used_channels);
-                changed = true;
+            for channel in
+                std::iter::once(&mut profile.channel).chain(&mut profile.secondary_channel)
+            {
+                let band = if *channel > 14 { Band::Five } else { Band::Two };
+                let allowed = radio.channels.allowed(band);
+                if !allowed.contains(channel)
+                    && let Some(&replacement) = allowed.first()
+                {
+                    *channel = replacement;
+                    changed = true;
+                }
+                used_channels.insert(*channel);
             }
             used_ssids.insert(profile.ssid.clone());
-            used_channels.insert(profile.channel);
             profiles.modules.insert(id, profile);
             continue;
         }
@@ -266,6 +280,7 @@ pub(super) fn ensure(profiles: &mut WifiProfiles, radios: &[Radio], cfg: &Config
                 ssid,
                 password,
                 channel,
+                secondary_channel: None,
             }
         };
         used_ssids.insert(profile.ssid.clone());

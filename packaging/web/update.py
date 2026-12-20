@@ -3,6 +3,7 @@ import fcntl
 import hashlib
 import io
 import json
+import os
 import platform
 import re
 import socket
@@ -80,7 +81,7 @@ def pinned_version():
     return pin
 
 
-def alias_targets():
+def alias_targets(current_version, pin):
     targets = set()
     if not INSTALLS.is_dir():
         return targets
@@ -89,8 +90,18 @@ def alias_targets():
             continue
         try:
             resolved = entry.resolve(strict=False)
-            if resolved.parent == INSTALLS and is_version(resolved.name):
-                targets.add(resolved.name)
+            if resolved.parent != INSTALLS or not is_version(resolved.name):
+                continue
+            # mise rebuilds ./X.Y.Z prefix links on uninstall. Its system
+            # global link can still point at the pin from before an upgrade.
+            if os.readlink(entry) == f'./{resolved.name}':
+                major, minor, _ = resolved.name.split('.')
+                if entry.name in (major, f'{major}.{minor}'):
+                    continue
+                if (entry.name == 'global' and pin == current_version
+                        and is_version(pin) and (INSTALLS / pin).is_dir()):
+                    continue
+            targets.add(resolved.name)
         except OSError:
             continue
     return targets
@@ -111,7 +122,7 @@ def installed_versions(current_version):
     if not INSTALLS.is_dir():
         raise RuntimeError('Không tìm thấy thư mục cài đặt mise.')
     pin = pinned_version()
-    aliases = alias_targets()
+    aliases = alias_targets(current_version, pin)
     entries = [entry for entry in INSTALLS.iterdir()
                if not entry.is_symlink() and entry.is_dir() and is_version(entry.name)]
     entries.sort(key=lambda entry: version(entry.name), reverse=True)
@@ -145,7 +156,7 @@ def remove_version(request, current_version):
         raise RequestError('Không kiểm tra được phiên bản mise đang cấu hình.') from exc
     if target == pin:
         raise RequestError('Không thể gỡ phiên bản đang được cấu hình sử dụng.')
-    if target in alias_targets():
+    if target in alias_targets(current_version, pin):
         raise RequestError('Không thể gỡ phiên bản đang được mise tham chiếu.')
     path = INSTALLS / target
     if path.is_symlink() or not path.is_dir():

@@ -95,6 +95,7 @@ pub(super) struct Change {
     ssid: String,
     password: Option<String>,
     channel: u16,
+    secondary_channel: Option<u16>,
 }
 
 #[derive(Deserialize)]
@@ -151,7 +152,7 @@ pub(super) async fn wifi_update(
     };
     let mut request = json!({
         "action":"apply", "id":change.id, "enabled":change.enabled,
-        "ssid":change.ssid, "channel":change.channel
+        "ssid":change.ssid, "channel":change.channel, "secondary_channel":change.secondary_channel
     });
     if let Some(password) = change.password.filter(|p| !p.is_empty()) {
         request["password"] = Value::String(password);

@@ -59,11 +59,11 @@ For systemd (250+), use a **system install**, not a shim under a personal home d
 
 ```toml
 [tools]
-"github:manhavn/oswg" = "0.2.1"
+"github:manhavn/oswg" = "0.3.0"
 ```
 
 ```sh
-mise install --system github:manhavn/oswg@0.2.1
+mise install --system github:manhavn/oswg@0.3.0
 mise reshim --system
 sudo /usr/local/share/mise/shims/oswg service install --mode auto
 ```
@@ -79,7 +79,11 @@ Set `[network] mode = "bridge"` with the Ethernet bridge, `[wifi] enabled = true
 - `/etc/oswg/wifi-profiles.toml` (root-only, `0600`): interface, MAC, hardware, enabled state, SSID, password and channel per Wi-Fi module. Profiles are keyed by the module MAC, so interface renames preserve them.
 - `/etc/oswg/bluetooth-profiles.toml` (root-only, `0600`): HCI name, address, hardware, enabled state, display name, discoverable and pairable flags per Bluetooth adapter. Profiles are keyed by adapter address.
 
-On boot and after a module is plugged in, OSWG scans and reconciles the saved profiles: an enabled profile is restored and started, a disabled profile remains disabled, and an unknown module gets a new enabled profile with unique defaults. Wi-Fi modules operate independently, including concurrent 2.4 GHz and 5 GHz APs where the hardware supports it. Each enabled module runs its own `oswg-radio@<interface>.service` hostapd instance with `/run/oswg-wifi/<interface>.conf`; the old distribution `hostapd.service` and `/etc/hostapd/hostapd.conf` are no longer used after migration. Channel selection skips disabled, no-IR and DFS channels. Bluetooth is applied per controller through BlueZ D-Bus properties; the configured display name is applied as the adapter alias.
+On boot and after a module is plugged in, OSWG restores enabled profiles, leaves disabled ones off and creates an enabled profile for each unknown module. Bluetooth settings are applied per controller through BlueZ; the display name is the adapter alias.
+
+Under **Băng tần và kênh phát**, select 2.4 GHz, 5 GHz or both and choose a channel per band. Clear both boxes and save to stop broadcasting without losing the profile. A module can broadcast on both bands with the same SSID and password only if its driver advertises two APs on two different channels in a single combination. Otherwise selecting one band replaces the other. Separate modules can always select bands independently. Disabled, no-IR and DFS channels are excluded.
+
+Each selected band runs its own `oswg-radio@<interface>.service` hostapd instance with `/run/oswg-wifi/<interface>.conf`. The distribution `hostapd.service` is disabled after migration.
 
 From the extracted archive (or the system mise installation directory), with the system shim or `/usr/local/bin/oswg` installed, run as root:
 
@@ -107,7 +111,7 @@ The dashboard shows one card per Wi-Fi module (SSID, channel, password, enabled 
 
 After signing in, choose **Kiểm tra cập nhật** under **Phiên bản OSWG**, then confirm the offered stable release. The page reconnects after the service restarts. No Wi-Fi settings are rewritten.
 
-The **Phiên bản đã cài** list shows installed versions, sizes and protection badges, and lets you remove old ones with **Gỡ**. The running version, the version pinned in `/etc/mise/config.toml`, and versions referenced by mise aliases are protected. Removal uses `mise uninstall` through the privileged updater socket and does not restart OSWG or Wi-Fi.
+The **Phiên bản đã cài** list shows installed versions, sizes and protection badges, and lets you remove old ones with **Gỡ**. The running version, the version pinned in `/etc/mise/config.toml`, `latest` and custom aliases are protected. Automatic version prefixes such as `0.1` do not block removal. When the system pin matches the running version, a stale `global` link does not block removal either. Removal uses `mise uninstall` through the privileged updater socket and does not restart OSWG or Wi-Fi.
 
 This requires Python 3.11+, `/usr/local/bin/mise`, the system GitHub pin shown above, and the default loopback health endpoint on port 8080. Run `packaging/web/install.sh` as root to install the update socket on existing systems. The updater trusts GitHub Releases for `manhavn/oswg`, verifies the archive against GitHub's SHA-256 digest and compares the installed binary before switching. This is not independent signature verification. A failed restart or health check restores the previous mise pin. Inspect `journalctl -u 'oswg-update@*'` for failures.
 
@@ -140,7 +144,7 @@ rustup target add aarch64-unknown-linux-gnu
 # or: mise run build-arm64
 ```
 
-To package just one target, run `./scripts/package-release.sh 0.2.1 aarch64-unknown-linux-gnu` after building it. The separate `release.sh` command publishes a **single** archive via `gh`; do not run it for manual multi-platform uploads.
+To package just one target, run `./scripts/package-release.sh 0.3.0 aarch64-unknown-linux-gnu` after building it. The separate `release.sh` command publishes a **single** archive via `gh`; do not run it for manual multi-platform uploads.
 
 ## Security and networking notes
 

@@ -34,6 +34,7 @@ struct ModuleUpdate {
     ssid: String,
     password: Option<String>,
     channel: u16,
+    secondary_channel: Option<u16>,
 }
 
 #[derive(Serialize)]
@@ -66,6 +67,9 @@ struct ModuleStatus {
     password: String,
     channel: u16,
     frequency: u32,
+    secondary_channel: Option<u16>,
+    secondary_frequency: Option<u32>,
+    concurrent: bool,
     channels: Channels,
     clients: Vec<Client>,
     error: Option<String>,
@@ -96,11 +100,7 @@ fn parse(input: &[u8]) -> Result<Request, &'static str> {
         if !profiles::valid_id(&update.id) {
             return Err("Module Wi-Fi không hợp lệ.");
         }
-        if update.enabled {
-            profiles::validate_ssid(&update.ssid).map_err(|_| {
-                "Tên Wi-Fi phải dài 1–32 byte, không có ký tự điều khiển, dấu \\ hoặc khoảng trắng ở hai đầu."
-            })?;
-        } else if !update.ssid.is_empty() {
+        if update.enabled || !update.ssid.is_empty() {
             profiles::validate_ssid(&update.ssid).map_err(|_| {
                 "Tên Wi-Fi phải dài 1–32 byte, không có ký tự điều khiển, dấu \\ hoặc khoảng trắng ở hai đầu."
             })?;
@@ -207,6 +207,7 @@ fn bridge_ip(bridge: &str) -> Result<String> {
 fn render_profile(
     profile: &WifiProfile,
     radio: &Radio,
+    iface: &str,
     channel: u16,
     bridge: &str,
     country: &str,
@@ -216,7 +217,7 @@ fn render_profile(
         "# id={}\n# mac={}\ninterface={}\ndriver=nl80211\nbridge={}\nctrl_interface=/run/oswg-wifi\nssid={}\ncountry_code={}\nieee80211d=1\nhw_mode={}\nchannel={}\nieee80211n=1\nwmm_enabled=1\nauth_algs=1\nwpa=2\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\nwpa_passphrase={}\n",
         profiles::id_for(radio),
         radio.mac,
-        radio.iface,
+        iface,
         bridge,
         profile.ssid,
         country,
@@ -224,6 +225,63 @@ fn render_profile(
         channel,
         profile.password
     )
+}
+
+fn configure_bands(
+    profile: &mut WifiProfile,
+    radio: &Radio,
+    enabled: bool,
+    channel: u16,
+    secondary: Option<u16>,
+) -> Result<()> {
+    if enabled {
+        ensure!(
+            radio.channels.is_ap_supported(),
+            "Module Wi-Fi không hỗ trợ chế độ AP."
+        );
+        ensure!(
+            profiles::channel_allowed(radio, channel),
+            "Kênh không được phép phát trên module này."
+        );
+        if let Some(other) = secondary {
+            ensure!(
+                radio.channels.supports_pair(channel, other),
+                "Module không thể phát đồng thời trên hai kênh này. Hãy chọn một kênh hợp lệ cho mỗi băng tần được hỗ trợ."
+            );
+        }
+        profile.channel = channel;
+        profile.secondary_channel = secondary;
+    }
+    // No selected band means off. Keep both channel choices for re-enabling.
+    profile.enabled = enabled;
+    Ok(())
+}
+
+fn module_configs(out: &mut AuxConfigs, cfg: &Config, radio: &Radio, profile: &WifiProfile) {
+    if !profile.enabled {
+        return;
+    }
+    let render = |iface: &str, channel| {
+        render_profile(
+            profile,
+            radio,
+            iface,
+            channel,
+            &cfg.network.bridge,
+            &cfg.wifi.country,
+        )
+    };
+    if profiles::channel_allowed(radio, profile.channel) {
+        out.insert(radio.iface.clone(), render(&radio.iface, profile.channel));
+        if let Some(other) = profile.secondary_channel
+            && radio.channels.supports_pair(profile.channel, other)
+        {
+            let iface = radio::secondary_name(&radio.mac);
+            let mut conf = render(&iface, other);
+            conf.push_str(&format!("# parent={}\n", radio.iface));
+            out.insert(iface, conf);
+        }
+    }
 }
 
 fn profile_configs(
@@ -240,30 +298,39 @@ fn profile_configs(
         let Some(profile) = profiles.modules.get(&id) else {
             continue;
         };
-        if !profile.enabled || !radio.channels.is_ap_supported() {
-            continue;
-        }
-        let allowed = radio
-            .channels
-            .allowed(radio::Band::Two)
-            .contains(&profile.channel)
-            || radio
-                .channels
-                .allowed(radio::Band::Five)
-                .contains(&profile.channel);
-        if !allowed {
-            continue;
-        }
-        let config = render_profile(
-            profile,
-            radio,
-            profile.channel,
-            &cfg.network.bridge,
-            &cfg.wifi.country,
-        );
-        out.insert(radio.iface.clone(), config);
+        module_configs(&mut out, cfg, radio, profile);
     }
     out
+}
+
+fn ap_status(
+    iface: &str,
+    channel: u16,
+    id: &str,
+    radio: &Radio,
+    cfg: &Config,
+    configs: &AuxConfigs,
+    stations: &mut Vec<Client>,
+) -> Result<Option<u32>> {
+    let Some(conf) = configs.get(iface) else {
+        return Ok(None);
+    };
+    if setting(conf, "# id") != Some(id)
+        || setting(conf, "# mac") != Some(&radio.mac)
+        || channel_of_ap(conf) != Some(channel)
+        || !fs::read_link(Path::new("/sys/class/net").join(iface).join("master"))
+            .is_ok_and(|p| p.file_name() == Some(cfg.network.bridge.as_ref()))
+    {
+        return Ok(None);
+    }
+    let Some((ch, freq)) = operating(&hostapd(iface, "status")?) else {
+        return Ok(None);
+    };
+    if ch != channel {
+        return Ok(None);
+    }
+    stations.extend(clients(&hostapd(iface, "all_sta")?));
+    Ok(Some(freq))
 }
 
 fn status_json(
@@ -278,46 +345,39 @@ fn status_json(
         let Some(profile) = profiles.modules.get(&id) else {
             continue;
         };
-        let aux = current_aux.get(&radio.iface);
-        let config_ok = aux.is_some_and(|conf| {
-            setting(conf, "# id") == Some(id.as_str())
-                && setting(conf, "# mac") == Some(radio.mac.as_str())
-        });
-        let status = hostapd(&radio.iface, "status")?;
-        let running = operating(&status);
-        let master_ok = fs::read_link(
-            Path::new("/sys/class/net")
-                .join(&radio.iface)
-                .join("master"),
-        )
-        .is_ok_and(|p| p.file_name() == Some(cfg.network.bridge.as_ref()));
-        let active = profile.enabled && config_ok && running.is_some() && master_ok;
-        let (channel, frequency) = running.unwrap_or((profile.channel, 0));
-        let clients = if active {
-            clients(&hostapd(&radio.iface, "all_sta")?)
-        } else {
-            Vec::new()
+        let mut clients = Vec::new();
+        let mut status = |iface: &str, channel| {
+            ap_status(iface, channel, &id, radio, cfg, current_aux, &mut clients)
         };
+        let mut primary = None;
+        let mut secondary = None;
+        if profile.enabled {
+            primary = status(&radio.iface, profile.channel)?;
+            if let Some(ch) = profile.secondary_channel {
+                secondary = status(&radio::secondary_name(&radio.mac), ch)?;
+            }
+        }
+        let active =
+            primary.is_some() && (profile.secondary_channel.is_none() || secondary.is_some());
         let (two, five) = radio.channels.bands();
-        let error = if !profile.enabled {
+        let error = if !profile.enabled || active {
             None
         } else if !radio.channels.is_ap_supported() {
             Some("Thiết bị không hỗ trợ chế độ AP.".to_owned())
-        } else if aux.is_some() && !config_ok {
-            Some("Cấu hình đang hoạt động khác hồ sơ. Hãy bấm Lưu để áp dụng.".to_owned())
-        } else if config_ok && running.is_none() {
-            Some("Bộ phát chưa hoạt động. Kiểm tra nhật ký oswg-radio@.".to_owned())
-        } else if config_ok && running.is_some() && !master_ok {
-            Some("Bộ phát chưa tham gia cầu mạng.".to_owned())
-        } else if aux.is_none() {
-            Some("Chưa có cấu hình cho module này. Hãy bấm Lưu cấu hình để phát.".to_owned())
+        } else if profile
+            .secondary_channel
+            .is_some_and(|ch| !radio.channels.supports_pair(profile.channel, ch))
+        {
+            Some("Driver hiện tại không hỗ trợ cấu hình đã lưu. Hãy chọn lại băng tần.".into())
         } else {
-            None
-        };
-        let channel = if profile.enabled {
-            channel
-        } else {
-            profile.channel
+            let missing = if primary.is_none() {
+                profile.channel
+            } else {
+                profile.secondary_channel.unwrap_or(profile.channel)
+            };
+            Some(format!(
+                "Kênh {missing} chưa phát hoặc chưa tham gia cầu mạng."
+            ))
         };
         modules.push(ModuleStatus {
             id,
@@ -330,8 +390,11 @@ fn status_json(
             active,
             ssid: profile.ssid.clone(),
             password: profile.password.clone(),
-            channel,
-            frequency: if active { frequency } else { 0 },
+            channel: profile.channel,
+            frequency: primary.unwrap_or(0),
+            secondary_channel: profile.secondary_channel,
+            secondary_frequency: secondary,
+            concurrent: radio.channels.concurrent(),
             channels: Channels { two, five },
             clients,
             error,
@@ -392,41 +455,27 @@ fn apply(update: ModuleUpdate) -> Result<Reply> {
         });
     };
     let id = profiles::id_for(radio);
-    let Some(old_profile) = profiles.modules.get(&id).cloned() else {
+    let Some(next) = profiles.modules.get_mut(&id) else {
         return Ok(Reply::Error {
             error: "Không tìm thấy hồ sơ Wi-Fi của module.".into(),
         });
     };
-    if !radio::safe_name(&radio.iface) || !radio.channels.is_ap_supported() {
+    if let Err(err) = configure_bands(
+        next,
+        radio,
+        update.enabled,
+        update.channel,
+        update.secondary_channel,
+    ) {
         return Ok(Reply::Error {
-            error: "Module Wi-Fi không hỗ trợ chế độ AP.".into(),
+            error: err.to_string(),
         });
     }
-    if update.channel != 0 {
-        let allowed = radio
-            .channels
-            .allowed(radio::Band::Two)
-            .contains(&update.channel)
-            || radio
-                .channels
-                .allowed(radio::Band::Five)
-                .contains(&update.channel);
-        if !allowed {
-            return Ok(Reply::Error {
-                error: "Kênh không được phép phát trên module này.".into(),
-            });
-        }
-    }
-    let mut next = old_profile.clone();
-    next.enabled = update.enabled;
     if !update.ssid.is_empty() {
-        next.ssid = update.ssid.clone();
+        next.ssid = update.ssid;
     }
-    if let Some(password) = update.password.as_deref().filter(|p| !p.is_empty()) {
-        next.password = password.to_owned();
-    }
-    if update.channel != 0 {
-        next.channel = update.channel;
+    if let Some(password) = update.password.filter(|p| !p.is_empty()) {
+        next.password = password;
     }
     if next.enabled
         && let Err(err) = profiles::validate_ssid(&next.ssid)
@@ -436,7 +485,6 @@ fn apply(update: ModuleUpdate) -> Result<Reply> {
             error: err.to_string(),
         });
     }
-    profiles.modules.insert(id.clone(), next.clone());
     let desired = profile_configs(&cfg, &radios, &profiles);
     let current = existing()?;
     let raw_profiles = profiles::serialize(&profiles)?;
@@ -631,6 +679,65 @@ mod tests {
     fn disabled_module_accepts_empty_credentials() {
         let off = json!({"action":"apply","id":"wifi-001122334455","enabled":false,"ssid":"","channel":1});
         assert!(parse(off.to_string().as_bytes()).is_ok());
+    }
+
+    #[test]
+    fn band_selection_persists_and_generates_one_ap_per_selected_band() {
+        let mut cfg = Config::default();
+        cfg.network.bridge = "br0".into();
+        let mut radio = Radio {
+            iface: "wlan0".into(),
+            phy: "phy0".into(),
+            mac: "00:11:22:33:44:55".into(),
+            idle: true,
+            device: "usb".into(),
+            driver: "test".into(),
+            hardware: "test".into(),
+            channels: radio::Channels::parse(
+                "Supported interface modes:\n * AP\nBand 1:\n * 2412 MHz [1]\n * 2437 MHz [6]\n * 5180 MHz [36]\nvalid interface combinations:\n * #{ AP } <= 2, total <= 2, #channels <= 2",
+            ),
+        };
+        let mut profiles = WifiProfiles::default();
+        profiles::ensure(&mut profiles, std::slice::from_ref(&radio), &cfg).unwrap();
+        let id = profiles::id_for(&radio);
+        let profile = profiles.modules.get_mut(&id).unwrap();
+        assert!(configure_bands(profile, &radio, true, 1, Some(6)).is_err());
+        assert!(configure_bands(profile, &radio, true, 1, Some(40)).is_err());
+        configure_bands(profile, &radio, true, 36, Some(1)).unwrap();
+        let mut saved: WifiProfiles =
+            toml::from_str(&profiles::serialize(&profiles).unwrap()).unwrap();
+        profiles::ensure(&mut saved, std::slice::from_ref(&radio), &cfg).unwrap();
+        let profile = saved.modules.get_mut(&id).unwrap();
+        let mut configs = AuxConfigs::new();
+        module_configs(&mut configs, &cfg, &radio, profile);
+        assert_eq!(configs.len(), 2);
+        assert_eq!(channel_of_ap(&configs["wlan0"]), Some(36));
+        let other = &configs["owg001122334455"];
+        assert_eq!(channel_of_ap(other), Some(1));
+        assert_eq!(setting(other, "# parent"), Some("wlan0"));
+        assert_eq!(setting(other, "interface"), Some("owg001122334455"));
+        assert_eq!(setting(other, "ssid"), setting(&configs["wlan0"], "ssid"));
+        assert_eq!(
+            setting(other, "wpa_passphrase"),
+            setting(&configs["wlan0"], "wpa_passphrase")
+        );
+        configs.clear();
+        configure_bands(profile, &radio, false, 0, None).unwrap();
+        module_configs(&mut configs, &cfg, &radio, profile);
+        assert!(configs.is_empty());
+        assert_eq!(profile.secondary_channel, Some(1));
+        radio.channels = radio::Channels::parse(
+            "Supported interface modes:\n * AP\nBand 1:\n * 2412 MHz [1]\n * 5180 MHz [36]",
+        );
+        assert!(configure_bands(profile, &radio, true, 1, Some(36)).is_err());
+        assert!(!profile.enabled);
+        for ch in [1, 36] {
+            configs.clear();
+            configure_bands(profile, &radio, true, ch, None).unwrap();
+            module_configs(&mut configs, &cfg, &radio, profile);
+            assert_eq!(configs.len(), 1);
+            assert_eq!(channel_of_ap(&configs["wlan0"]), Some(ch));
+        }
     }
 
     #[test]

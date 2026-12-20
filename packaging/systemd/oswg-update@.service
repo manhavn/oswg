@@ -11,7 +11,8 @@ RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=yes
 RuntimeMaxSec=300
 Environment=HOME=/var/lib/oswg-update
-StateDirectory=oswg-update
+# mise touches its data directory even when uninstalling a system tool.
+StateDirectory=oswg-update oswg-update/.local/share/mise
 StateDirectoryMode=0700
 PrivateTmp=yes
 ProtectHome=yes

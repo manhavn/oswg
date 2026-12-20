@@ -10,13 +10,39 @@ pub(super) enum Band {
 #[derive(Clone, Default)]
 pub(super) struct Channels {
     ap: bool,
+    concurrent: bool,
     two: Vec<u16>,
     five: Vec<u16>,
+}
+
+// A single iw combination must permit both two APs and two different
+// channels. Limits from separate combinations cannot be combined.
+fn permits_two_aps(combination: &str) -> bool {
+    fn limit(text: &str) -> bool {
+        text.trim_start()
+            .strip_prefix("<=")
+            .and_then(|s| s.split_whitespace().next())
+            .and_then(|n| n.trim_end_matches(',').parse::<u32>().ok())
+            .is_some_and(|n| n >= 2)
+    }
+    combination.split("#{").skip(1).any(|group| {
+        group.split_once('}').is_some_and(|(types, rest)| {
+            types.split(',').any(|kind| kind.trim() == "AP") && limit(rest)
+        })
+    }) && combination
+        .split_once("total")
+        .is_some_and(|(_, rest)| limit(rest))
+        && combination
+            .split_once("#channels")
+            .is_some_and(|(_, rest)| limit(rest))
 }
 
 impl Channels {
     pub(super) fn parse(info: &str) -> Self {
         let mut result = Self::default();
+        if let Some((_, combinations)) = info.split_once("valid interface combinations:") {
+            result.concurrent = combinations.split('*').skip(1).any(permits_two_aps);
+        }
         let mut modes = false;
         for line in info.lines().map(str::trim) {
             if !line.starts_with('*') {
@@ -72,6 +98,16 @@ impl Channels {
             self.allowed(Band::Two).to_vec(),
             self.allowed(Band::Five).to_vec(),
         )
+    }
+
+    pub(super) fn concurrent(&self) -> bool {
+        self.ap && self.concurrent && !self.two.is_empty() && !self.five.is_empty()
+    }
+
+    pub(super) fn supports_pair(&self, a: u16, b: u16) -> bool {
+        self.concurrent()
+            && ((self.two.contains(&a) && self.five.contains(&b))
+                || (self.five.contains(&a) && self.two.contains(&b)))
     }
 
     pub(super) fn is_ap_supported(&self) -> bool {
@@ -202,6 +238,66 @@ fn iw(args: &[&str]) -> Result<String> {
     Ok(String::from_utf8(out.stdout)?)
 }
 
+pub(super) fn secondary_name(mac: &str) -> String {
+    format!("owg{}", mac.replace(':', ""))
+}
+
+fn secondary_address(mac: &str) -> Result<String> {
+    let (first, rest) = mac.split_once(':').context("invalid radio MAC")?;
+    let first = u8::from_str_radix(first, 16)?;
+    // Locally administered unicast address distinct from the parent.
+    let prefix = if first & 2 == 0 {
+        first | 2
+    } else {
+        first ^ 0x80
+    };
+    Ok(format!("{prefix:02x}:{rest}"))
+}
+
+pub(super) fn create_secondary(parent: &str, iface: &str, mac: &str) -> Result<bool> {
+    ensure!(
+        iface == secondary_name(mac) && safe_name(iface),
+        "invalid AP interface"
+    );
+    let net = Path::new("/sys/class/net");
+    let address = secondary_address(mac)?;
+    let path = net.join(iface);
+    if path.exists() {
+        ensure!(
+            attribute(&path, "address").as_deref() == Some(&address)
+                && fs::canonicalize(path.join("phy80211"))?
+                    == fs::canonicalize(net.join(parent).join("phy80211"))?,
+            "AP interface name already in use"
+        );
+        return Ok(false);
+    }
+    iw(&[
+        "dev",
+        parent,
+        "interface",
+        "add",
+        iface,
+        "type",
+        "__ap",
+        "addr",
+        &address,
+    ])?;
+    Ok(true)
+}
+
+pub(super) fn remove_secondary(iface: &str, mac: &str) -> Result<()> {
+    let path = Path::new("/sys/class/net").join(iface);
+    if path.exists() {
+        ensure!(
+            iface == secondary_name(mac)
+                && attribute(&path, "address").as_deref() == Some(secondary_address(mac)?.as_str()),
+            "refusing to remove unrelated interface"
+        );
+        iw(&["dev", iface, "del"])?;
+    }
+    Ok(())
+}
+
 pub(super) fn discover() -> Result<Vec<Radio>> {
     let mut radios = Vec::new();
     for entry in fs::read_dir("/sys/class/net")? {
@@ -212,7 +308,11 @@ pub(super) fn discover() -> Result<Vec<Radio>> {
         };
         let iface = entry.file_name().to_string_lossy().into_owned();
         let phy = format!("phy{index}");
-        if !safe_name(&iface) {
+        if !safe_name(&iface)
+            || (iface.len() == 15
+                && iface.starts_with("owg")
+                && iface[3..].bytes().all(|b| b.is_ascii_hexdigit()))
+        {
             continue;
         }
         let mac = attribute(&path, "address").context("reading radio MAC")?;
@@ -263,6 +363,24 @@ mod tests {
                 "Supported interface modes:\n * managed\n * AP\nBand 1:\n{freqs}"
             )),
         }
+    }
+
+    #[test]
+    fn concurrent_bands_require_two_aps_and_two_channels_in_one_combination() {
+        let info = "Supported interface modes:\n * AP\nBand 1:\n * 2412 MHz [1]\n * 2437 MHz [6]\n * 5180 MHz [36]\nvalid interface combinations:\n";
+        let single = Channels::parse(&format!(
+            "{info} * #{{ AP, P2P-GO }} <= 1,\n total <= 2, #channels <= 2\n * #{{ AP }} <= 2, total <= 2, #channels <= 1"
+        ));
+        assert!(!single.concurrent());
+        let dual = Channels::parse(&format!(
+            "{info} * #{{ managed }} <= 1, #{{ AP, P2P-GO }} <= 2,\n total <= 3, #channels <= 2"
+        ));
+        assert!(dual.supports_pair(1, 36) && dual.supports_pair(36, 6));
+        assert!(!dual.supports_pair(1, 6));
+        assert!(!dual.supports_pair(36, 11));
+        assert!(!permits_two_aps(
+            "#{ AP/VLAN } <= 2, total <= 2, #channels <= 2"
+        ));
     }
 
     #[test]

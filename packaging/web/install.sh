@@ -20,7 +20,7 @@ install -m 0644 systemd/oswg-update.socket systemd/oswg-update@.service /etc/sys
 install -m 0644 systemd/oswg-bt.socket systemd/oswg-bt@.service systemd/oswg-bt.service systemd/oswg-bt.timer /etc/systemd/system/
 install -m 0644 udev/80-oswg-wifi.rules udev/81-oswg-bluetooth.rules udev/81-oswg-aic8800dc.rules /etc/udev/rules.d/
 install -Dm 0644 web/management.conf /etc/systemd/system/oswg.service.d/management.conf
-# OSWG now owns one hostapd instance per saved Wi-Fi module.
+# OSWG owns one hostapd instance per selected band.
 systemctl disable --now hostapd.service >/dev/null 2>&1 || true
 find /etc/systemd/system -path '*.wants/hostapd.service' -type l -delete
 rm -f /etc/systemd/system/hostapd.service.d/50-oswg.conf

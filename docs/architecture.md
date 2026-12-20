@@ -6,7 +6,7 @@ M0 uses a small Rust workspace:
 - `oswg-api`: Axum server and embedded static CMS.
 - `oswg-cli`: Clap commands, systemd integration, Wi-Fi/Bluetooth reconcilers.
 
-The authenticated dashboard manages per-module Wi-Fi and Bluetooth profiles on an existing bridge. `oswg wifi reconcile` scans physical Wi-Fi radios and starts one `oswg-radio@<interface>.service` hostapd instance per enabled module; legacy `hostapd.service` is stopped. `oswg bluetooth reconcile` scans BlueZ adapters and applies each saved Bluetooth profile through per-controller D-Bus properties.
+The authenticated dashboard manages per-module Wi-Fi and Bluetooth profiles on an existing bridge. `oswg wifi reconcile` starts one `oswg-radio@<interface>.service` hostapd instance per selected band; legacy `hostapd.service` is stopped. A second band uses a virtual AP on the same physical radio only when the driver permits two APs on distinct channels. Clearing both bands disables the profile without deleting it. `oswg bluetooth reconcile` scans BlueZ adapters and applies each saved Bluetooth profile through per-controller D-Bus properties.
 
 Profiles are keyed by stable module identity: Wi-Fi by module MAC (`wifi-<mac>`) and Bluetooth by adapter address (`bt-<address>`). A replug or interface/HCI rename updates the runtime path in the saved profile without losing enabled state, credentials or settings. Unknown modules get a new enabled profile with unique Wi-Fi defaults and default Bluetooth flags.
 

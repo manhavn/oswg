@@ -138,6 +138,8 @@ pub(super) fn install(path: &Path, content: Option<&str>, mode: u32) -> Result<(
 pub(super) struct Changes {
     files: Vec<(PathBuf, Option<String>, u32)>,
     services: Vec<(String, bool)>,
+    created: Vec<(String, String)>,
+    removed: Vec<(String, String, String)>,
 }
 
 impl Changes {
@@ -167,10 +169,23 @@ impl Changes {
         for (iface, conf) in current {
             if !desired.contains_key(iface) {
                 self.service(unit(iface), "stop")?;
+                if let (Some(parent), Some(mac)) =
+                    (setting(conf, "# parent"), setting(conf, "# mac"))
+                    && Path::new("/sys/class/net").join(iface).exists()
+                {
+                    radio::remove_secondary(iface, mac)?;
+                    self.removed
+                        .push((parent.into(), iface.clone(), mac.into()));
+                }
                 self.write(path(iface), Some(conf), None, 0o600)?;
             }
         }
         for (iface, conf) in desired {
+            if let (Some(parent), Some(mac)) = (setting(conf, "# parent"), setting(conf, "# mac"))
+                && radio::create_secondary(parent, iface, mac)?
+            {
+                self.created.push((iface.clone(), mac.into()));
+            }
             let before = current.get(iface);
             if before != Some(conf) {
                 self.write(path(iface), before.map(String::as_str), Some(conf), 0o600)?;
@@ -187,8 +202,14 @@ impl Changes {
         for (path, content, mode) in self.files.into_iter().rev() {
             ok &= install(&path, content.as_deref(), mode).is_ok();
         }
+        for (parent, iface, mac) in self.removed {
+            ok &= radio::create_secondary(&parent, &iface, &mac).is_ok();
+        }
         for (name, active) in self.services.into_iter().rev() {
             ok &= systemctl(if active { "restart" } else { "stop" }, &name).is_ok();
+        }
+        for (iface, mac) in self.created {
+            ok &= radio::remove_secondary(&iface, &mac).is_ok();
         }
         ok
     }

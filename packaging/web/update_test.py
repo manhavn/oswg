@@ -50,8 +50,28 @@ class VersionPolicy(unittest.TestCase):
         (self.installs / 'latest').unlink()
         (self.installs / 'latest').symlink_to('./0.1.1')
         (self.installs / '0.1.9').symlink_to('./missing')
-        self.assertEqual(update.alias_targets(), {'0.1.1'})
+        self.assertEqual(update.alias_targets('0.1.2', '0.1.2'), {'0.1.1'})
         self.assertEqual([v['version'] for v in update.installed_versions('0.1.2')['versions']], ['0.1.2', '0.1.1', '0.1.0'])
+
+    def test_generated_selectors_do_not_hide_old_versions(self):
+        (self.installs / '0.1.0').rename(self.installs / '0.0.9')
+        (self.installs / '0.0').symlink_to('./0.0.9')
+        (self.installs / 'global').symlink_to('./0.1.1')
+        rows = update.installed_versions('0.1.2')['versions']
+        self.assertEqual([v['version'] for v in rows if v['removable']], ['0.1.1', '0.0.9'])
+
+        (self.installs / 'rollback').symlink_to('./0.0')
+        rows = update.installed_versions('0.1.2')['versions']
+        self.assertEqual([v['version'] for v in rows if v['removable']], ['0.1.1'])
+        with self.assertRaisesRegex(update.RequestError, 'tham chiếu'):
+            update.remove_version({'action': 'remove', 'version': '0.0.9'}, '0.1.2')
+
+    def test_global_remains_protected_without_a_matching_active_pin(self):
+        (self.installs / 'global').symlink_to('./0.1.1')
+        self.assertFalse(update.installed_versions('0.1.0')['versions'][1]['removable'])
+        self.config.unlink()
+        with self.assertRaisesRegex(update.RequestError, 'tham chiếu'):
+            update.remove_version({'action': 'remove', 'version': '0.1.1'}, '0.1.2')
 
     def test_removal_fails_when_directory_remains(self):
         with patch.object(update, 'run', return_value=''):
@@ -79,6 +99,7 @@ class VersionPolicy(unittest.TestCase):
 
 
     def test_removal_delegates_to_mise_and_reports_inventory(self):
+        (self.installs / 'global').symlink_to('./0.1.1')
         calls = []
         def fake_run(*args, **kwargs):
             calls.append(args)

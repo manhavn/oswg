@@ -141,6 +141,15 @@
     .module-actions { justify-content: flex-end; border-top: 1px solid var(--line); padding-top: 14px; gap: 10px }
     .module-actions .primary { flex: 1; min-height: 42px; box-shadow: 0 3px 6px #154abc24 }
     .field { min-width: 0 }
+    .bands { border: 0; padding: 0; margin: 0; min-width: 0 }
+    .bands legend { font-size: 14px; font-weight: 600; padding: 0 }
+    .band { display: grid; grid-template-columns: 105px minmax(0, 1fr); gap: 10px; align-items: center; margin-top: 8px }
+    .band .toggle-row { align-items: center; gap: 8px }
+    .band select { height: 40px; padding: 6px 8px; font-size: 14px }
+    .band select:disabled { background: #f2f5fa; color: var(--muted); cursor: default }
+    .band:has(input:disabled) label { color: var(--muted); cursor: default }
+    .current-info { display: block; margin-top: 7px; color: var(--blue) }
+    @media (max-width: 420px) { .band { grid-template-columns: 1fr; gap: 5px } }
     .auto-note { margin: -4px var(--pad) 18px; padding: 11px 14px; border-radius: 10px; background: #f0f5ff; color: #29436d; font-size: 13px; line-height: 1.55 }
     .panel-notice { margin: 0 var(--pad) 16px }
     .status.off { color: var(--muted); background: #eef2f7 }
@@ -426,20 +435,24 @@
         <div class="row between"><label class="ssid-label" for="">Tên mạng (SSID)</label><small class="bytes"></small></div>
         <input class="ssid" autocomplete="off" autocapitalize="none" spellcheck="false" required dir="auto">
       </div>
-      <div class="field">
-        <div class="row between"><label class="channel-label" for="">Kênh phát</label><small class="current-info"></small></div>
-        <select class="channel" required></select>
+      <fieldset class="bands">
+        <legend>Băng tần và kênh phát</legend>
+        <div class="band" data-band="two">
+          <label class="toggle-row"><input type="checkbox">2,4 GHz</label>
+          <select aria-label="Kênh 2,4 GHz"></select>
+        </div>
+        <div class="band" data-band="five">
+          <label class="toggle-row"><input type="checkbox">5 GHz</label>
+          <select aria-label="Kênh 5 GHz"></select>
+        </div>
+        <small class="current-info"></small>
         <small class="channel-info hint"></small>
-      </div>
+      </fieldset>
       <div class="field">
         <label class="password-label" for="">Mật khẩu Wi-Fi</label>
         <div class="password"><input class="password" type="password" autocomplete="new-password" autocapitalize="none" spellcheck="false"><button class="icon-button" type="button" aria-label="Hiện mật khẩu"><svg aria-hidden="true"><use href="#visible"/></svg></button></div>
         <small class="hint">Để trống nếu không đổi. Mật khẩu 8–63 ký tự ASCII in được, không dấu.</small>
       </div>
-      <label class="toggle-row">
-        <input class="enabled" type="checkbox">
-        <span>Bật bộ phát Wi-Fi<small>Bỏ chọn để tắt adapter này. Cấu hình vẫn được giữ lại cho lần cắm sau.</small></span>
-      </label>
       <div class="module-actions row">
         <button class="primary save" type="submit"><svg aria-hidden="true"><use href="#check"/></svg><span>Lưu cấu hình</span></button>
       </div>
@@ -608,36 +621,20 @@
     return 5000 + 5 * channel;
   }
 
-  function wifiEntries(module) {
-    const entries = [];
-    const seen = new Set();
-    const add = (value, band) => {
-      const channel = Number(value);
-      if (!Number.isFinite(channel) || channel <= 0 || seen.has(channel)) return;
-      seen.add(channel);
-      const reported = channel === Number(module.channel) && Number.isFinite(Number(module.frequency)) && Number(module.frequency) > 0;
-      entries.push({ n: channel, band, freq: reported ? Number(module.frequency) : channelFrequency(channel, band), unavailable: false });
-    };
-    const two = Array.isArray(module.channels?.two) ? module.channels.two : [];
-    const five = Array.isArray(module.channels?.five) ? module.channels.five : [];
-    for (const value of two) add(value, 'two');
-    for (const value of five) add(value, 'five');
-    const current = Number(module.channel);
-    if (Number.isFinite(current) && current > 0 && !seen.has(current)) {
-      const band = (Number(module.frequency) >= 3000 || current > 14) ? 'five' : 'two';
-      const reported = Number.isFinite(Number(module.frequency)) && Number(module.frequency) > 0;
-      entries.push({ n: current, band, freq: reported ? Number(module.frequency) : channelFrequency(current, band), unavailable: true });
-    }
-    return entries;
+  function selectedChannels(c) {
+    const selected = c.bands.filter(b => b.check.checked).map(b => Number(b.select.value));
+    // Keep the existing primary AP on its interface when adding a band.
+    if (selected.length === 2 && c.module.channel > 14) selected.reverse();
+    return selected;
   }
 
   function wifiDirty(c) {
     const module = c.module;
     if (!module) return false;
-    return c.ssid.value !== (module.ssid ?? '') ||
-      c.password.value !== '' ||
-      c.enabled.checked !== !!module.enabled ||
-      String(c.channel.value) !== String(module.channel ?? '');
+    const [channel, secondary] = selectedChannels(c);
+    return c.ssid.value !== module.ssid || c.password.value !== '' ||
+      (channel !== undefined) !== module.enabled ||
+      (module.enabled && (channel !== module.channel || (secondary ?? null) !== module.secondary_channel));
   }
 
   function btDirty(c) {
@@ -654,25 +651,27 @@
     const bytes = encoder.encode(ssidValue).length;
     c.bytes.textContent = `${bytes}/32 byte`;
     let error = '', field = null;
-    if (c.enabled.checked) {
+    const selected = c.bands.filter(b => b.check.checked);
+    if (selected.length || bytes) {
       if (!bytes || bytes > 32) { error = 'Tên mạng phải dài từ 1 đến 32 byte UTF-8.'; field = c.ssid; }
       else if (ssidValue.trim() !== ssidValue) { error = 'Tên mạng không được bắt đầu hoặc kết thúc bằng khoảng trắng.'; field = c.ssid; }
       else if (/[\\\p{Cc}]/u.test(ssidValue)) { error = 'Tên mạng không được chứa dấu gạch chéo ngược hoặc ký tự điều khiển.'; field = c.ssid; }
-      if (!error) {
-        const option = c.channel.selectedOptions[0];
-        if (!c.channel.value || !option || option.disabled) { error = 'Kênh phát không khả dụng. Hãy chọn kênh khác.'; field = c.channel; }
+    }
+    if (!error && selected.length > 1 && !c.module.concurrent) {
+      error = 'Module chỉ phát được một băng tần tại một thời điểm.';
+      field = selected[0].check;
+    }
+    for (const band of selected) {
+      if (!error && !band.select.value) {
+        error = 'Kênh phát không khả dụng. Hãy chọn kênh khác.';
+        field = band.select;
       }
-    } else if (bytes) {
-      if (bytes > 32) { error = 'Tên mạng phải dài từ 1 đến 32 byte UTF-8.'; field = c.ssid; }
-      else if (ssidValue.trim() !== ssidValue) { error = 'Tên mạng không được bắt đầu hoặc kết thúc bằng khoảng trắng.'; field = c.ssid; }
-      else if (/[\\\p{Cc}]/u.test(ssidValue)) { error = 'Tên mạng không được chứa dấu gạch chéo ngược hoặc ký tự điều khiển.'; field = c.ssid; }
     }
     if (!error && c.password.value && !/^[\x20-\x7e]{8,63}$/.test(c.password.value)) {
       error = 'Mật khẩu phải có 8–63 ký tự ASCII in được, không dấu.';
       field = c.password;
     }
     c.ssid.setCustomValidity(field === c.ssid ? error : '');
-    c.channel.setCustomValidity(field === c.channel ? error : '');
     c.password.setCustomValidity(field === c.password ? error : '');
     c.validationError = error;
     c.invalidField = field;
@@ -708,6 +707,18 @@
     if (c.type === 'bt') {
       c.discoverable.disabled = c.saving || !c.enabled.checked;
       c.pairable.disabled = c.saving || !c.enabled.checked;
+    } else {
+      for (const band of c.bands) {
+        band.check.disabled = c.saving || !band.available;
+        band.select.disabled = band.check.disabled || !band.check.checked;
+      }
+      const supported = c.bands.filter(b => b.available).length;
+      const rule = supported === 2
+        ? (c.module.concurrent ? 'Có thể chọn cả hai băng tần.' : 'Chỉ phát được một băng tần mỗi lần.')
+        : '';
+      c.channelInfo.textContent = supported
+        ? `${rule} Bỏ chọn tất cả để tắt phát và giữ cấu hình.`.trim()
+        : 'Không có kênh phát khả dụng.';
     }
     c.save.disabled = c.saving || !c.dirty();
     c.saveLabel.textContent = c.saving ? 'Đang lưu…' : 'Lưu cấu hình';
@@ -732,18 +743,26 @@
       hardware: card.querySelector('.module-hardware'), status: card.querySelector('.status'),
       error: card.querySelector('.module-error'), message: card.querySelector('.module-message'),
       ssid: card.querySelector('.ssid'), bytes: card.querySelector('.bytes'),
-      channel: card.querySelector('.channel'), channelInfo: card.querySelector('.channel-info'),
+      bands: [...card.querySelectorAll('.band')].map(row => ({
+        key: row.dataset.band, check: row.querySelector('input'), select: row.querySelector('select')
+      })),
+      channelInfo: card.querySelector('.channel-info'),
       currentInfo: card.querySelector('.current-info'), password: card.querySelector('.password input'),
-      reveal: card.querySelector('.password button'), enabled: card.querySelector('.enabled'),
+      reveal: card.querySelector('.password button'),
       save: card.querySelector('.save'), saveLabel: card.querySelector('.save span'),
-      channelSig: '', module: null, saving: false, tried: false,
+      module: null, saving: false, tried: false,
       actionError: '', validationError: '', invalidField: null,
       saveController: null, saveKey: ''
     };
     c.ssid.id = `wifi-ssid-${n}`;
     card.querySelector('.ssid-label').htmlFor = c.ssid.id;
-    c.channel.id = `wifi-channel-${n}`;
-    card.querySelector('.channel-label').htmlFor = c.channel.id;
+    for (const band of c.bands) {
+      band.check.addEventListener('input', () => {
+        if (band.check.checked && !c.module.concurrent) {
+          for (const other of c.bands) if (other !== band) other.check.checked = false;
+        }
+      });
+    }
     c.password.id = `wifi-password-${n}`;
     card.querySelector('.password-label').htmlFor = c.password.id;
     c.reveal.addEventListener('click', () => setReveal(c.password, c.password.type === 'password'));
@@ -797,55 +816,32 @@
       c.ssid.value = module.ssid ?? '';
       c.password.value = '';
       setReveal(c.password, false);
-      c.enabled.checked = !!module.enabled;
       c.tried = false;
       c.actionError = '';
       c.validationError = '';
       cardMessage(c, '');
     }
-    const entries = wifiEntries(module);
-    const sig = entries.map(entry => `${entry.n}:${entry.band}:${entry.unavailable ? 1 : 0}:${entry.freq}`).join('|');
-    const wanted = reset ? String(module.channel ?? '') : c.channel.value;
-    if (c.channelSig !== sig) {
-      c.channelSig = sig;
-      const groups = [];
-      for (const [band, label] of [['two', '2,4 GHz'], ['five', '5 GHz']]) {
-        const items = entries.filter(entry => entry.band === band && !entry.unavailable);
-        if (!items.length) continue;
-        const group = document.createElement('optgroup');
-        group.label = label;
-        for (const item of items) group.append(new Option(`Kênh ${item.n} · ${item.freq} MHz`, String(item.n)));
-        groups.push(group);
+    const configured = [module.channel, module.secondary_channel];
+    for (const band of c.bands) {
+      const channels = module.channels[band.key];
+      const saved = configured.find(ch => channels.includes(ch));
+      const wanted = reset ? saved : Number(band.select.value);
+      const signature = channels.join(',');
+      if (band.signature !== signature) {
+        band.signature = signature;
+        band.available = channels.length > 0;
+        const options = channels.map(ch => new Option(`Kênh ${ch} · ${channelFrequency(ch, band.key)} MHz`, ch));
+        if (!options.length) options.push(new Option('Không hỗ trợ', ''));
+        band.select.replaceChildren(...options);
       }
-      const unavailable = entries.filter(entry => entry.unavailable);
-      if (unavailable.length) {
-        const group = document.createElement('optgroup');
-        group.label = 'Kênh không khả dụng';
-        for (const item of unavailable) {
-          const option = new Option(`Kênh ${item.n} · ${item.freq} MHz`, String(item.n));
-          option.disabled = true;
-          group.append(option);
-        }
-        groups.push(group);
-      }
-      if (!groups.length) {
-        const option = new Option('Không có kênh khả dụng', '');
-        option.disabled = true;
-        groups.push(option);
-      }
-      c.channel.replaceChildren(...groups);
+      if (reset) band.check.checked = module.enabled && saved != null;
+      if (!band.available) band.check.checked = false;
+      if (channels.includes(wanted)) band.select.value = String(wanted);
     }
-    const options = [...c.channel.options];
-    const availableValues = options.filter(option => option.value !== '' && !option.disabled).map(option => option.value);
-    if (wanted && options.some(option => option.value === wanted)) c.channel.value = wanted;
-    else c.channel.value = availableValues[0] || '';
-    const bands = [];
-    if (Array.isArray(module.channels?.two) && module.channels.two.length) bands.push('2,4 GHz');
-    if (Array.isArray(module.channels?.five) && module.channels.five.length) bands.push('5 GHz');
-    c.channelInfo.textContent = bands.length ? `Hỗ trợ ${bands.join(' và ')}.` : 'Bộ phát không cung cấp kênh khả dụng.';
-    c.currentInfo.textContent = module.active
-      ? [module.channel != null ? `Kênh ${module.channel}` : '', module.frequency ? `${module.frequency} MHz` : ''].filter(Boolean).join(' · ')
-      : (!module.enabled ? 'Đã tắt' : 'Chưa phát');
+    const frequencies = [module.frequency, module.secondary_frequency].filter(Boolean);
+    c.currentInfo.textContent = frequencies.length
+      ? `Đang phát: ${frequencies.join(' và ')} MHz`
+      : (module.enabled ? 'Chưa phát' : 'Đã tắt');
     validateWifiCard(c);
     cardError(c);
     updateCardControls(c);
@@ -980,15 +976,20 @@
     cardError(c);
     if (!c.dirty() || c.saving) return;
     const module = c.module;
+    const [channel, secondary] = selectedChannels(c);
+    const bands = [channel, secondary].filter(Boolean).map(ch => ch > 14 ? '5 GHz' : '2,4 GHz');
     openConfirm({
-      title: 'Áp dụng thay đổi Wi-Fi?',
-      description: `Lưu cấu hình cho ${module.interface || module.id}? Bộ phát có thể tạm ngắt kết nối. Nếu đổi tên mạng hoặc mật khẩu, bạn cần kết nối lại bằng thông tin mới.`,
+      title: channel ? 'Áp dụng thay đổi Wi-Fi?' : 'Tắt phát Wi-Fi?',
+      description: channel
+        ? `Phát ${bands.join(' và ')} trên ${module.interface}? Thiết bị đang kết nối có thể bị ngắt tạm thời.`
+        : `Không chọn băng tần nào. ${module.interface} sẽ ngừng phát Wi-Fi và giữ cấu hình đã lưu.`,
       run: () => saveCard(c, '/api/v1/wifi/module', {
         id: module.id,
-        enabled: c.enabled.checked,
+        enabled: !!channel,
         ssid: c.ssid.value || module.ssid || '',
         password: c.password.value,
-        channel: Number(c.channel.value) || Number(module.channel) || 0
+        channel: channel ?? 0,
+        secondary_channel: secondary ?? null
       }, renderWifi, 'Đã lưu cấu hình Wi-Fi.')
     });
   }
