@@ -97,7 +97,7 @@ The dashboard shows live AP and station status. Saving a changed SSID, channel o
 
 ## Build and release
 
-GitHub Actions checks pull requests and pushes to `main`. Push a matching `vX.Y.Z` tag to build and publish all four Linux archives and `SHA256SUMS` automatically.
+GitHub Actions runs only on pushes of `vX.Y.Z` tags. It checks the code, then builds and publishes all four Linux archives and `SHA256SUMS`. Branch pushes and pull requests do not run CI.
 
 Build the four Linux GitHub assets with Rust/rustup, Zig and cargo-zigbuild:
 
