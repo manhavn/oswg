@@ -8,7 +8,7 @@ Type=simple
 ExecSearchPath=/usr/local/share/mise/shims:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 PrivateTmp=yes
 Environment=MISE_STATE_DIR=/tmp/mise-state MISE_OFFLINE=1 MISE_NOT_FOUND_AUTO_INSTALL=0 MISE_NOT_FOUND_SYSTEM_FALLBACK=0
-ExecStart=oswg serve --host 127.0.0.1 --port 8080
+ExecStart=/usr/local/share/mise/shims/oswg serve --host 127.0.0.1 --port 8080
 Restart=on-failure
 RestartSec=3
 Environment=RUST_LOG=info

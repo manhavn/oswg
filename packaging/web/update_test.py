@@ -123,6 +123,18 @@ class VersionPolicy(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             update.pinned_version()
 
+    def test_health_url_follows_configured_service_bind(self):
+        with patch.object(update, 'SERVICE_UNIT', self.root / 'oswg.service'):
+            unit = self.root / 'oswg.service'
+            unit.write_text('[Service]\nExecStart=/usr/local/share/mise/shims/oswg serve --host 0.0.0.0 --port 28473\n')
+            self.assertEqual(update.health_url(), 'http://127.0.0.1:28473/api/v1/health')
+            unit.write_text('ExecStart=oswg serve --host=::1 --port=8080\n')
+            self.assertEqual(update.health_url(), 'http://[::1]:8080/api/v1/health')
+            unit.write_text('ExecStart=oswg serve --host 192.168.110.4 --port 28473\n')
+            self.assertEqual(update.health_url(), 'http://192.168.110.4:28473/api/v1/health')
+        with patch.object(update, 'SERVICE_UNIT', self.root / 'missing.service'):
+            self.assertEqual(update.health_url(), 'http://127.0.0.1:8080/api/v1/health')
+
 
 if __name__ == '__main__':
     unittest.main()

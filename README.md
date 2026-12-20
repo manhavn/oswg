@@ -60,16 +60,16 @@ For systemd (250+), use a **system install**, not a shim under a personal home d
 
 ```toml
 [tools]
-"github:manhavn/oswg" = "0.3.2"
+"github:manhavn/oswg" = "0.3.3"
 ```
 
 ```sh
-mise install --system github:manhavn/oswg@0.3.2
+mise install --system github:manhavn/oswg@0.3.3
 mise reshim --system
 sudo /usr/local/share/mise/shims/oswg service install --mode auto
 ```
 
-`auto` uses systemd's `ExecSearchPath` to prefer `/usr/local/share/mise/shims/oswg` over `/usr/local/bin/oswg` at startup. The Wi-Fi and Bluetooth helper units use the same search order. A missing shim falls back to the standalone install; a broken or unconfigured shim fails rather than downloading tools at boot. `--mode mise` requires the system shim. `--mode standalone` pins the web service to the current executable. Reinstall existing units to pick up the new search order. User shims are not trusted for root services and are hidden by `ProtectHome`.
+`auto` and `mise` pin the web service to `/usr/local/share/mise/shims/oswg` when that system shim exists. The Wi-Fi and Bluetooth helper units use systemd's `ExecSearchPath` with the same system shim first. A missing shim in `auto` mode falls back to the current standalone executable; `--mode mise` fails if the shim is absent. `--mode standalone` pins the web service to the current executable. Reinstall existing units to adopt the explicit shim path. User shims are not trusted for root services and are hidden by `ProtectHome`.
 
 ## Multi-module Wi-Fi and Bluetooth (Linux, systemd)
 
@@ -145,7 +145,7 @@ rustup target add aarch64-unknown-linux-gnu
 # or: mise run build-arm64
 ```
 
-To package just one target, run `./scripts/package-release.sh 0.3.2 aarch64-unknown-linux-gnu` after building it. The separate `release.sh` command publishes a **single** archive via `gh`; do not run it for manual multi-platform uploads.
+To package just one target, run `./scripts/package-release.sh 0.3.3 aarch64-unknown-linux-gnu` after building it. The separate `release.sh` command publishes a **single** archive via `gh`; do not run it for manual multi-platform uploads.
 
 ## Security and networking notes
 

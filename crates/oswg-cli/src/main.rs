@@ -160,7 +160,7 @@ fn install_service(mode: InstallMode, host: &str, port: u16) -> Result<()> {
 
 fn service_unit(template: &str, exe: &str, host: &str, port: u16) -> String {
     template.replace(
-        "ExecStart=oswg serve --host 127.0.0.1 --port 8080",
+        "ExecStart=/usr/local/share/mise/shims/oswg serve --host 127.0.0.1 --port 8080",
         &format!(
             "ExecStart={} serve --host {} --port {}",
             systemd_escape(exe),
@@ -180,14 +180,15 @@ fn validate_bind_host(host: &str) -> Result<()> {
 }
 
 // Privileged helpers must not resolve executables through the invoking user's PATH.
-// In auto mode systemd searches the system shim directory first on every start.
+// Pin the system shim explicitly so the unit cannot drift to a different binary
+// merely because PATH or a stale shim directory changes.
 fn service_executable(mode: InstallMode, current: &Path, has_shim: bool) -> Result<&str> {
     match mode {
         InstallMode::Mise if has_shim => Ok(SYSTEM_SHIM),
         InstallMode::Mise => {
             bail!("missing system mise shim; run mise install --system and mise reshim --system")
         }
-        InstallMode::Auto if has_shim || current == Path::new("/usr/local/bin/oswg") => Ok("oswg"),
+        InstallMode::Auto if has_shim => Ok(SYSTEM_SHIM),
         InstallMode::Auto | InstallMode::Standalone => {
             current.to_str().context("non-UTF-8 executable path")
         }
@@ -225,7 +226,7 @@ fn service_selection_respects_explicit_mode_and_missing_shims() {
     let binary = Path::new("/opt/oswg/bin/oswg");
     assert_eq!(
         service_executable(InstallMode::Auto, binary, true).unwrap(),
-        "oswg"
+        SYSTEM_SHIM
     );
     assert_eq!(
         service_executable(InstallMode::Mise, binary, true).unwrap(),

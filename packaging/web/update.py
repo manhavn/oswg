@@ -6,6 +6,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import socket
 import subprocess
 import tarfile
@@ -21,7 +22,8 @@ CONFIG = Path('/etc/mise/config.toml')
 STATE = Path('/run/oswg-update')
 INSTALLS = Path('/usr/local/share/mise/installs/github-manhavn-oswg')
 MISE = '/usr/local/bin/mise'
-HEALTH = 'http://127.0.0.1:8080/api/v1/health'
+HEALTH_PATH = '/api/v1/health'
+SERVICE_UNIT = Path('/etc/systemd/system/oswg.service')
 
 
 class RequestError(Exception):
@@ -47,8 +49,45 @@ def download(url, limit, timeout=12):
         return data
 
 
+def health_url():
+    host, port = '127.0.0.1', 8080
+    try:
+        lines = SERVICE_UNIT.read_text().splitlines()
+    except OSError:
+        lines = []
+    for line in lines:
+        if not line.strip().startswith('ExecStart='):
+            continue
+        try:
+            args = shlex.split(line.split('=', 1)[1].strip())
+        except ValueError:
+            break
+        for index, arg in enumerate(args):
+            if arg == '--host' and index + 1 < len(args):
+                host = args[index + 1]
+            elif arg.startswith('--host='):
+                host = arg.split('=', 1)[1]
+            elif arg == '--port' and index + 1 < len(args):
+                port = args[index + 1]
+            elif arg.startswith('--port='):
+                port = arg.split('=', 1)[1]
+        break
+    if host in ('0.0.0.0', '::', '[::]', '*'):
+        host = '127.0.0.1'
+    elif host in ('::1', '[::1]'):
+        host = '[::1]'
+    elif ':' in host and not host.startswith('['):
+        host = f'[{host}]'
+    try:
+        port = int(port)
+        if not 1 <= port <= 65535:
+            port = 8080
+    except (TypeError, ValueError):
+        port = 8080
+    return f'http://{host}:{port}{HEALTH_PATH}'
+
 def current():
-    return json.loads(download(HEALTH, 4096, 2))['version']
+    return json.loads(download(health_url(), 4096, 2))['version']
 
 
 def latest():
