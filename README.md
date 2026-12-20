@@ -45,11 +45,12 @@ oswg bluetooth status
 oswg serve --host 127.0.0.1 --port 8080
 oswg config show
 oswg service install --mode auto
+oswg service install --mode auto --host 0.0.0.0 --port 28473
 oswg service status
 oswg service uninstall
 ```
 
-The `service install` command writes `/etc/systemd/system/oswg.service` and enables it. Run it as root. For the management dashboard, complete the web setup below before starting the service.
+The `service install` command writes `/etc/systemd/system/oswg.service` and enables it. Run it as root. `--host` and `--port` override the default `127.0.0.1:8080` passed to `oswg serve` and are written into the service unit. Binding to `0.0.0.0` exposes the plain-HTTP listener to the network; keep the default loopback listener behind the TLS reverse proxy unless the network is trusted. For the management dashboard, complete the web setup below before starting the service.
 
 ### Mise and systemd
 
@@ -59,11 +60,11 @@ For systemd (250+), use a **system install**, not a shim under a personal home d
 
 ```toml
 [tools]
-"github:manhavn/oswg" = "0.3.1"
+"github:manhavn/oswg" = "0.3.2"
 ```
 
 ```sh
-mise install --system github:manhavn/oswg@0.3.1
+mise install --system github:manhavn/oswg@0.3.2
 mise reshim --system
 sudo /usr/local/share/mise/shims/oswg service install --mode auto
 ```
@@ -144,7 +145,7 @@ rustup target add aarch64-unknown-linux-gnu
 # or: mise run build-arm64
 ```
 
-To package just one target, run `./scripts/package-release.sh 0.3.1 aarch64-unknown-linux-gnu` after building it. The separate `release.sh` command publishes a **single** archive via `gh`; do not run it for manual multi-platform uploads.
+To package just one target, run `./scripts/package-release.sh 0.3.2 aarch64-unknown-linux-gnu` after building it. The separate `release.sh` command publishes a **single** archive via `gh`; do not run it for manual multi-platform uploads.
 
 ## Security and networking notes
 

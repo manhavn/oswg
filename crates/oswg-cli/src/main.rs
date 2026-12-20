@@ -52,6 +52,12 @@ enum ServiceCommand {
     Install {
         #[arg(long, value_enum, default_value_t=InstallMode::Auto)]
         mode: InstallMode,
+        /// Address passed to `oswg serve` (default: 127.0.0.1).
+        #[arg(long, default_value = "127.0.0.1")]
+        host: String,
+        /// Port passed to `oswg serve` (default: 8080).
+        #[arg(long, default_value_t = 8080)]
+        port: u16,
     },
     Start,
     Stop,
@@ -108,7 +114,7 @@ async fn main() -> Result<()> {
 
 fn service_command(command: ServiceCommand) -> Result<()> {
     match command {
-        ServiceCommand::Install { mode } => install_service(mode)?,
+        ServiceCommand::Install { mode, host, port } => install_service(mode, &host, port)?,
         ServiceCommand::Uninstall => {
             require_root()?;
             let _ = Command::new("systemctl")
@@ -128,16 +134,19 @@ fn service_command(command: ServiceCommand) -> Result<()> {
 
 const SYSTEM_SHIM: &str = "/usr/local/share/mise/shims/oswg";
 
-fn install_service(mode: InstallMode) -> Result<()> {
+fn install_service(mode: InstallMode, host: &str, port: u16) -> Result<()> {
     require_root()?;
+    validate_bind_host(host)?;
     let current = env::current_exe().context("resolve current executable")?;
     use std::os::unix::fs::PermissionsExt;
     let has_shim =
         fs::metadata(SYSTEM_SHIM).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
     let exe = service_executable(mode, &current, has_shim)?;
-    let unit = include_str!("../../../packaging/systemd/oswg.service").replace(
-        "ExecStart=oswg ",
-        &format!("ExecStart={} ", systemd_escape(exe)),
+    let unit = service_unit(
+        include_str!("../../../packaging/systemd/oswg.service"),
+        exe,
+        host,
+        port,
     );
     fs::create_dir_all("/var/lib/oswg")?;
     fs::create_dir_all("/etc/oswg")?;
@@ -146,6 +155,27 @@ fn install_service(mode: InstallMode) -> Result<()> {
     systemctl(&["enable", "oswg.service"])?;
     println!("Installed oswg.service using {exe}");
     println!("Start with: sudo systemctl start oswg");
+    Ok(())
+}
+
+fn service_unit(template: &str, exe: &str, host: &str, port: u16) -> String {
+    template.replace(
+        "ExecStart=oswg serve --host 127.0.0.1 --port 8080",
+        &format!(
+            "ExecStart={} serve --host {} --port {}",
+            systemd_escape(exe),
+            systemd_escape(host),
+            port
+        ),
+    )
+}
+
+fn validate_bind_host(host: &str) -> Result<()> {
+    if host.trim().is_empty() || host.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        bail!(
+            "host must be a non-empty address or hostname without whitespace or control characters"
+        );
+    }
     Ok(())
 }
 
@@ -162,6 +192,32 @@ fn service_executable(mode: InstallMode, current: &Path, has_shim: bool) -> Resu
             current.to_str().context("non-UTF-8 executable path")
         }
     }
+}
+
+#[test]
+fn service_unit_uses_requested_bind_address() {
+    let template = include_str!("../../../packaging/systemd/oswg.service");
+    let unit = service_unit(
+        template,
+        "/usr/local/share/mise/shims/oswg",
+        "0.0.0.0",
+        28473,
+    );
+    assert!(
+        unit.contains(
+            "ExecStart=/usr/local/share/mise/shims/oswg serve --host 0.0.0.0 --port 28473"
+        )
+    );
+    assert!(!unit.contains("ExecStart=oswg serve --host 127.0.0.1 --port 8080"));
+}
+
+#[test]
+fn service_bind_host_rejects_empty_or_control_input() {
+    assert!(validate_bind_host("0.0.0.0").is_ok());
+    assert!(validate_bind_host("localhost").is_ok());
+    assert!(validate_bind_host("").is_err());
+    assert!(validate_bind_host("127.0.0.1\n").is_err());
+    assert!(validate_bind_host("bad host").is_err());
 }
 
 #[test]
