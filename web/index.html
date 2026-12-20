@@ -323,9 +323,23 @@
       </table>
       <p id="no-clients" class="empty" hidden><svg aria-hidden="true"><use href="#devices"/></svg>Chưa có thiết bị kết nối Wi-Fi.</p>
     </section>
-    <footer>Tự động cập nhật sau mỗi 15 giây</footer>
+    <section class="panel row between" style="flex-wrap:wrap;padding:var(--pad)" aria-labelledby="software">
+      <div><h2 id="software">Phiên bản OSWG <span id="version"></span></h2>
+        <small id="release-info" role="status">Kiểm tra bản phát hành ổn định trên GitHub.</small></div>
+      <div class="row" style="flex-wrap:wrap">
+        <button id="check-update"><svg aria-hidden="true"><use href="#refresh-icon"/></svg>Kiểm tra cập nhật</button>
+        <button class="primary" id="install-update" hidden>Cập nhật</button>
+      </div>
+    </section>
+    <footer>Tự động làm mới trạng thái Wi-Fi sau mỗi 15 giây</footer>
   </main>
 </div>
+
+<dialog id="update-dialog" aria-labelledby="update-title">
+  <h2 id="update-title">Cập nhật OSWG</h2>
+  <p id="update-description"></p>
+  <div class="row"><button id="cancel-update">Hủy</button><button id="confirm-update" class="primary">Cài đặt</button></div>
+</dialog>
 
 <dialog id="key-dialog" aria-labelledby="key-title">
   <form id="key-form" class="stack">
@@ -546,6 +560,11 @@
     network = null;
     $('confirm').close();
     $('key-dialog').close();
+    $('update-dialog').close();
+    clearTimeout(updateTimer);
+    latest = null;
+    $('install-update').hidden = true;
+    $('release-info').textContent = '';
     $('login-error').classList.remove('success');
     $('dashboard').hidden = true;
     $('signin').hidden = false;
@@ -610,6 +629,7 @@
         reveal(key, false);
         $('signin').hidden = true;
         $('dashboard').hidden = false;
+        software('status');
       }
       if (writing) saveMessage('Đã lưu cấu hình Wi-Fi. Hãy kết nối lại nếu cần.', true);
     } catch {
@@ -693,6 +713,75 @@
     if (password.value) changes.password = password.value;
     request(token, changes);
   });
+  let updateTimer, latest;
+  const info = $('release-info'), check = $('check-update'), install = $('install-update');
+  const updateDialog = $('update-dialog');
+  async function software(action, deadline = Date.now() + 240000) {
+    clearTimeout(updateTimer);
+    const auth = token;
+    check.disabled = true;
+    install.hidden = true;
+    if (action === 'check') info.textContent = 'Đang kiểm tra GitHub…';
+    if (action === 'install') info.textContent = 'Đang xác minh bản phát hành…';
+    const poll = () => {
+      if (Date.now() >= deadline) {
+        info.textContent = 'Chưa xác nhận được kết quả. Hãy tải lại trang.';
+        check.disabled = false;
+      } else updateTimer = setTimeout(() => software('status', deadline), 2500);
+    };
+    try {
+      const headers = {Authorization: `Bearer ${auth}`};
+      const options = {headers, redirect: 'error', signal: AbortSignal.timeout(32000)};
+      if (action === 'install') {
+        headers['Content-Type'] = 'application/json';
+        options.method = 'POST';
+        options.body = JSON.stringify({version: latest});
+      }
+      const response = await fetch('/api/v1/update' + (action === 'status' ? '/status' : ''), options);
+      const data = await response.json();
+      if (auth !== token) return;
+      if (response.status === 401) return signOut(data.error);
+      if (!response.ok) {
+        info.textContent = data.error || 'Không thể cập nhật.';
+      } else {
+        $('version').textContent = 'v' + data.current;
+        if (data.running) {
+          info.textContent = 'Đang cập nhật… Trang sẽ tự kết nối lại.';
+          return poll();
+        }
+        if (data.available) {
+          latest = data.latest;
+          info.textContent = `Có phiên bản mới v${latest}.`;
+          install.textContent = `Cập nhật v${latest}`;
+          install.hidden = false;
+        } else if (action === 'check') {
+          info.textContent = `Không có bản mới hơn. GitHub: v${data.latest}.`;
+        } else {
+          info.textContent = data.message || 'Kiểm tra bản phát hành ổn định trên GitHub.';
+          if (data.updated && data.current === latest) location.reload();
+        }
+      }
+    } catch {
+      if (auth !== token) return;
+      if (action !== 'check' && latest) return poll();
+      info.textContent = 'Không thể kết nối dịch vụ cập nhật. Hãy thử lại.';
+    }
+    check.disabled = false;
+  }
+  check.onclick = () => software('check');
+  install.onclick = () => {
+    if (dirty() || saving) {
+      info.textContent = 'Hãy lưu hoặc hoàn tác thay đổi Wi-Fi trước khi cập nhật.';
+      return;
+    }
+    $('update-description').textContent = `Cài OSWG v${latest} từ GitHub? Trang quản lý sẽ tạm ngắt khi dịch vụ khởi động lại. Cấu hình Wi-Fi được giữ nguyên.`;
+    updateDialog.showModal();
+  };
+  $('cancel-update').onclick = () => updateDialog.close();
+  $('confirm-update').onclick = () => {
+    updateDialog.close();
+    software('install');
+  };
   function refresh() {
     if (network && !pending && !document.hidden && !keyDialog.open && !$('confirm').open && document.activeElement !== channel) request(token);
   }

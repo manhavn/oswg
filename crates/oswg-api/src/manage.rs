@@ -144,8 +144,44 @@ pub(super) async fn apply(
     invoke(&state.management, request).await
 }
 
-async fn exchange(request: Value) -> anyhow::Result<Value> {
-    let mut socket = UnixStream::connect("/run/oswg-manage.sock").await?;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Release {
+    version: String,
+}
+
+pub(super) async fn check_update() -> Response {
+    updater(json!({"action":"check"})).await
+}
+
+pub(super) async fn update_status() -> Response {
+    updater(json!({"action":"status"})).await
+}
+
+pub(super) async fn install_update(Json(release): Json<Release>) -> Response {
+    updater(json!({"action":"install", "version":release.version})).await
+}
+
+async fn updater(request: Value) -> Response {
+    match timeout(
+        Duration::from_secs(30),
+        exchange("/run/oswg-update.sock", request),
+    )
+    .await
+    {
+        Ok(Ok(data)) if data.get("error").is_some() => {
+            (StatusCode::UNPROCESSABLE_ENTITY, Json(data)).into_response()
+        }
+        Ok(Ok(data)) => Json(data).into_response(),
+        _ => error(
+            StatusCode::BAD_GATEWAY,
+            "Không kết nối được dịch vụ cập nhật OSWG.",
+        ),
+    }
+}
+
+async fn exchange(path: &str, request: Value) -> anyhow::Result<Value> {
+    let mut socket = UnixStream::connect(path).await?;
     socket.write_all(&serde_json::to_vec(&request)?).await?;
     socket.shutdown().await?;
     let mut response = Vec::new();
@@ -160,7 +196,12 @@ async fn invoke(management: &Management, request: Value) -> Response {
             "Hệ thống đang xử lý yêu cầu khác. Vui lòng thử lại.",
         );
     };
-    match timeout(Duration::from_secs(60), exchange(request)).await {
+    match timeout(
+        Duration::from_secs(60),
+        exchange("/run/oswg-manage.sock", request),
+    )
+    .await
+    {
         Ok(Ok(data)) if data.get("error").is_some() => {
             (StatusCode::UNPROCESSABLE_ENTITY, Json(data)).into_response()
         }

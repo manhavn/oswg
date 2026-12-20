@@ -1,0 +1,24 @@
+[Unit]
+Description=OSWG release transaction
+
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/oswg-update.py
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeDirectory=oswg-update
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+RuntimeMaxSec=300
+Environment=HOME=/var/lib/oswg-update
+StateDirectory=oswg-update
+StateDirectoryMode=0700
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=-/etc/mise -/usr/local/share/mise
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK

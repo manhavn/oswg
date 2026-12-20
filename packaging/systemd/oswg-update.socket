@@ -1,0 +1,14 @@
+[Unit]
+Description=OSWG software updates
+
+[Socket]
+ListenStream=/run/oswg-update.sock
+SocketUser=root
+SocketGroup=oswg
+SocketMode=0660
+Accept=yes
+MaxConnections=6
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

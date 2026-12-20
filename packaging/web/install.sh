@@ -15,7 +15,9 @@ fi
 chown root:oswg /etc/oswg/admin.token
 chmod 0640 /etc/oswg/admin.token
 install -m 0644 systemd/oswg-manage.socket systemd/oswg-manage@.service /etc/systemd/system/
+install -Dm 0644 web/update.py /usr/local/libexec/oswg-update.py
+install -m 0644 systemd/oswg-update.socket systemd/oswg-update@.service /etc/systemd/system/
 install -Dm 0644 web/management.conf /etc/systemd/system/oswg.service.d/management.conf
 systemctl daemon-reload
-systemctl enable --now oswg-manage.socket
+systemctl enable --now oswg-manage.socket oswg-update.socket
 systemctl restart oswg.service

@@ -17,7 +17,7 @@ install -m 0644 README.md LICENSE "$STAGE/"
 install -Dm 0644 docs/release.md "$STAGE/docs/release.md"
 install -Dm 0644 -t "$STAGE/packaging/systemd" packaging/systemd/*
 install -Dm 0644 -t "$STAGE/packaging/udev" packaging/udev/*.rules
-install -Dm 0644 -t "$STAGE/packaging/web" packaging/web/management.conf
+install -Dm 0644 -t "$STAGE/packaging/web" packaging/web/management.conf packaging/web/update.py
 install -Dm 0755 -t "$STAGE/packaging/web" packaging/web/install.sh
 cat > "$STAGE/manifest.json" <<EOF
 {

@@ -25,6 +25,11 @@ pub async fn serve(host: &str, port: u16) -> anyhow::Result<()> {
     };
     let app = Router::new()
         .route("/api/v1/system", get(system))
+        .route(
+            "/api/v1/update",
+            get(manage::check_update).post(manage::install_update),
+        )
+        .route("/api/v1/update/status", get(manage::update_status))
         .route("/api/v1/admin/key", axum::routing::put(manage::rotate))
         .route("/api/v1/diagnostics", get(diag))
         .route("/api/v1/wifi", get(manage::status).put(manage::apply))
